@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monitor MQTT</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="topo-conteudo">
+      <h1>Monitoramento distribuído</h1>
+      <p class="topo-subtitulo">CPU e memória das máquinas publicadas via MQTT</p>
+    </div>
+  </header>
+
+  <div class="faixas">
+    <div id="banner-servidor" class="faixa faixa-vermelha" role="alert" hidden>
+      <strong>Sem conexão com o servidor do dashboard.</strong>
+      <span class="faixa-detalhe"></span>
+    </div>
+    <div id="banner-broker" class="faixa faixa-ambar" role="status" hidden>
+      <strong class="faixa-titulo"></strong>
+      <span class="faixa-detalhe"></span>
+    </div>
+    <div id="banner-indisponiveis" class="faixa faixa-vermelha" role="alert" hidden>
+      <strong class="faixa-titulo"></strong>
+      <span class="faixa-detalhe"></span>
+    </div>
+  </div>
+
+  <main class="conteudo">
+    <section id="resumo" class="resumo" aria-label="Resumo do monitoramento">
+      <div class="resumo-item">
+        <span class="resumo-rotulo">Broker</span>
+        <span class="resumo-valor" id="resumo-broker">---</span>
+        <span class="resumo-extra" id="resumo-broker-endereco"></span>
+      </div>
+      <div class="resumo-item">
+        <span class="resumo-rotulo">Filtro ativo</span>
+        <code class="resumo-valor" id="resumo-filtro">---</code>
+      </div>
+      <div class="resumo-item">
+        <span class="resumo-rotulo">Máquinas</span>
+        <span class="resumo-valor" id="resumo-maquinas">---</span>
+        <span class="resumo-extra" id="resumo-timeout"></span>
+      </div>
+      <div class="resumo-item">
+        <span class="resumo-rotulo">Mensagens</span>
+        <span class="resumo-valor" id="resumo-recebidas">---</span>
+        <span class="resumo-extra" id="resumo-descartadas"></span>
+      </div>
+      <div class="resumo-item">
+        <span class="resumo-rotulo">Horário do servidor</span>
+        <span class="resumo-valor" id="resumo-hora">---</span>
+        <span class="resumo-extra" id="resumo-data"></span>
+      </div>
+    </section>
+
+    <div class="grade">
+      <div class="coluna-principal">
+        <section class="painel" aria-labelledby="titulo-maquinas">
+          <div class="painel-cabecalho">
+            <h2 id="titulo-maquinas">Máquinas monitoradas</h2>
+            <span class="painel-nota" id="contagem-exibidas"></span>
+          </div>
+
+          <div id="barra-filtros" class="barra-filtros" role="search" aria-label="Filtros e ordenação da tabela">
+            <label class="campo">
+              <span>Máquina</span>
+              <input type="search" id="f-busca" placeholder="Buscar pelo nome" autocomplete="off">
+            </label>
+            <label class="campo">
+              <span>Métrica</span>
+              <select id="f-metrica">
+                <option value="todas">Todas</option>
+                <option value="cpu">CPU</option>
+                <option value="memoria">Memória</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Status</span>
+              <select id="f-status">
+                <option value="todos">Todos</option>
+                <option value="online">Online</option>
+                <option value="indisponivel">Indisponível</option>
+              </select>
+            </label>
+            <label class="campo campo-curto">
+              <span>Mínimo (%)</span>
+              <input type="number" id="f-minimo" min="0" max="100" step="1" placeholder="0">
+            </label>
+            <label class="campo">
+              <span>Ordenar por</span>
+              <select id="f-ordem">
+                <option value="maquina">Máquina</option>
+                <option value="cpu">CPU</option>
+                <option value="memoria">Memória</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Direção</span>
+              <select id="f-direcao">
+                <option value="asc">Crescente</option>
+                <option value="desc">Decrescente</option>
+              </select>
+            </label>
+            <button type="button" id="f-limpar" class="botao botao-secundario">Limpar</button>
+          </div>
+
+          <div class="tabela-rolagem">
+            <table id="tabela-maquinas" class="tabela">
+              <thead>
+                <tr>
+                  <th scope="col">Máquina</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">CPU</th>
+                  <th scope="col">Memória</th>
+                  <th scope="col">Última leitura</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="linha-vazia">
+                  <td colspan="5">Carregando dados do servidor...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="painel-graficos" class="painel" aria-labelledby="titulo-graficos">
+          <div class="painel-cabecalho">
+            <h2 id="titulo-graficos">Evolução do uso (%)</h2>
+            <label class="campo campo-inline">
+              <span>Exibir</span>
+              <select id="select-maquina">
+                <option value="todas">Todas as máquinas</option>
+              </select>
+            </label>
+          </div>
+          <p id="erro-graficos" class="mensagem mensagem-erro" role="status"></p>
+          <div class="graficos">
+            <figure class="grafico">
+              <figcaption>CPU</figcaption>
+              <div class="grafico-area">
+                <canvas id="grafico-cpu" aria-label="Gráfico de uso de CPU por máquina" role="img"></canvas>
+              </div>
+            </figure>
+            <figure class="grafico">
+              <figcaption>Memória</figcaption>
+              <div class="grafico-area">
+                <canvas id="grafico-memoria" aria-label="Gráfico de uso de memória por máquina" role="img"></canvas>
+              </div>
+            </figure>
+          </div>
+        </section>
+      </div>
+
+      <aside class="coluna-lateral">
+        <section class="painel" aria-labelledby="titulo-filtro">
+          <h2 id="titulo-filtro">Filtro de assinatura MQTT</h2>
+          <form id="form-filtro" class="formulario" novalidate>
+            <label class="campo">
+              <span>Tópico assinado pelo monitor</span>
+              <input type="text" id="campo-filtro" name="filtro" placeholder="monitoramento/+/+"
+                     autocomplete="off" spellcheck="false" aria-describedby="erro-filtro">
+            </label>
+            <div class="atalhos" role="group" aria-label="Atalhos de filtro">
+              <button type="button" class="botao botao-atalho" data-filtro="monitoramento/+/+">Todas</button>
+              <button type="button" class="botao botao-atalho" data-filtro="monitoramento/+/cpu">Só CPU</button>
+              <button type="button" class="botao botao-atalho" data-filtro="monitoramento/+/memoria">Só memória</button>
+            </div>
+            <button type="submit" class="botao botao-primario">Aplicar</button>
+            <p id="erro-filtro" class="mensagem" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section class="painel" aria-labelledby="titulo-broker">
+          <h2 id="titulo-broker">Broker MQTT</h2>
+          <form id="form-broker" class="formulario" novalidate>
+            <div class="campos-linha">
+              <label class="campo campo-host">
+                <span>Host</span>
+                <input type="text" id="campo-host" name="host" placeholder="127.0.0.1"
+                       autocomplete="off" spellcheck="false" aria-describedby="erro-broker">
+              </label>
+              <label class="campo campo-porta">
+                <span>Porta</span>
+                <input type="text" id="campo-porta" name="porta" placeholder="1883"
+                       inputmode="numeric" autocomplete="off" aria-describedby="erro-broker">
+              </label>
+            </div>
+            <button type="submit" class="botao botao-primario">Reconectar</button>
+            <p id="erro-broker" class="mensagem" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section class="painel" aria-labelledby="titulo-eventos">
+          <h2 id="titulo-eventos">Eventos recentes</h2>
+          <ol id="painel-eventos" class="eventos" aria-live="polite">
+            <li class="evento evento-vazio">Nenhum evento registrado.</li>
+          </ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script src="vendor/chart.umd.min.js" defer></script>
+  <script src="filtros.js" defer></script>
+  <script src="charts.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
