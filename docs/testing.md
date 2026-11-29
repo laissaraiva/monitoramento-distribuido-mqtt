@@ -1,12 +1,12 @@
-# Relatório de Testes ? Equipe 06
+# RelatÃ³rio de Testes â€” Equipe 06
 
 ## 1. Objetivo
 
-Este documento apresenta os testes realizados nas entregas do sistema distribuído de monitoramento utilizando MQTT.
+Este documento apresenta os testes realizados nas entregas do sistema distribuÃ­do de monitoramento utilizando MQTT.
 
-Os testes têm como objetivo verificar a comunicação entre os Publishers, o broker Mosquitto e o Subscriber, além de conferir o funcionamento das validações do protocolo, do armazenamento das métricas em memória e da visualização consolidada de múltiplas máquinas.
+Os testes tÃªm como objetivo verificar a comunicaÃ§Ã£o entre os Publishers, o broker Mosquitto e o Subscriber, alÃ©m de conferir o funcionamento das validaÃ§Ãµes do protocolo, do armazenamento das mÃ©tricas em memÃ³ria e da visualizaÃ§Ã£o consolidada de mÃºltiplas mÃ¡quinas.
 
-Na segunda entrega, os testes também verificam a execução simultânea de múltiplos agentes, a atualização periódica da tabela e o comportamento dos componentes durante a comunicação MQTT.
+Na segunda entrega, os testes tambÃ©m verificam a execuÃ§Ã£o simultÃ¢nea de mÃºltiplos agentes, a atualizaÃ§Ã£o periÃ³dica da tabela e o comportamento dos componentes durante a comunicaÃ§Ã£o MQTT.
 
 ## 2. Ambiente de testes
 
@@ -15,43 +15,43 @@ Na segunda entrega, os testes também verificam a execução simultânea de múltiplo
 - Broker MQTT: Eclipse Mosquitto 2.1.2
 - Protocolo: MQTT
 - Porta: 1883
-- Endereço do broker: 127.0.0.1
-- Métricas monitoradas: CPU e memória RAM
-- Intervalo de publicação: 5 segundos
+- EndereÃ§o do broker: 127.0.0.1
+- MÃ©tricas monitoradas: CPU e memÃ³ria RAM
+- Intervalo de publicaÃ§Ã£o: 5 segundos
 - QoS: 0
-- Biblioteca de comunicação: Paho MQTT
+- Biblioteca de comunicaÃ§Ã£o: Paho MQTT
 - Biblioteca de coleta: psutil
 - Framework de testes: unittest
 
-## 3. Testes manuais realizados ? Primeira entrega
+## 3. Testes manuais realizados â€” Primeira entrega
 
-### 3.1. Inicialização do broker Mosquitto
+### 3.1. InicializaÃ§Ã£o do broker Mosquitto
 
-**Procedimento:** inicialização do Mosquitto utilizando o arquivo de configuração `config/mosquitto.conf`.
+**Procedimento:** inicializaÃ§Ã£o do Mosquitto utilizando o arquivo de configuraÃ§Ã£o `config/mosquitto.conf`.
 
-**Resultado obtido:** o broker iniciou corretamente e ficou disponível na porta 1883.
+**Resultado obtido:** o broker iniciou corretamente e ficou disponÃ­vel na porta 1883.
 
 **Status:** APROVADO.
 
-### 3.2. Comunicação básica entre Publisher e Subscriber
+### 3.2. ComunicaÃ§Ã£o bÃ¡sica entre Publisher e Subscriber
 
-**Procedimento:** utilização dos comandos `mosquitto_pub` e `mosquitto_sub` para publicar e receber uma mensagem de teste no tópico `teste/equipe06`, utilizando o wildcard `#`.
+**Procedimento:** utilizaÃ§Ã£o dos comandos `mosquitto_pub` e `mosquitto_sub` para publicar e receber uma mensagem de teste no tÃ³pico `teste/equipe06`, utilizando o wildcard `#`.
 
 **Resultado obtido:** a mensagem "Teste de comunicacao MQTT" foi recebida corretamente pelo Subscriber.
 
 **Status:** APROVADO.
 
-### 3.3. Integração entre os componentes do sistema
+### 3.3. IntegraÃ§Ã£o entre os componentes do sistema
 
 **Procedimento:**
 
-1. Inicialização do broker Mosquitto.
-2. Execução do monitor central por meio de `server.subscriber`.
-3. Execução do agente por meio de `agent.publisher`, utilizando o identificador `maquina01` e intervalo de 5 segundos.
+1. InicializaÃ§Ã£o do broker Mosquitto.
+2. ExecuÃ§Ã£o do monitor central por meio de `server.subscriber`.
+3. ExecuÃ§Ã£o do agente por meio de `agent.publisher`, utilizando o identificador `maquina01` e intervalo de 5 segundos.
 
-**Resultado obtido:** o Publisher conectou-se ao broker e publicou as métricas de CPU e memória RAM. O Subscriber recebeu corretamente as mensagens, exibindo valores, unidades, timestamps e informações complementares.
+**Resultado obtido:** o Publisher conectou-se ao broker e publicou as mÃ©tricas de CPU e memÃ³ria RAM. O Subscriber recebeu corretamente as mensagens, exibindo valores, unidades, timestamps e informaÃ§Ãµes complementares.
 
-Foram utilizados os tópicos:
+Foram utilizados os tÃ³picos:
 
 - `monitoramento/maquina01/cpu`
 - `monitoramento/maquina01/memoria`
@@ -60,47 +60,47 @@ Foram utilizados os tópicos:
 
 ### 3.4. Recebimento utilizando wildcard +
 
-**Procedimento:** execução do Subscriber com o filtro `monitoramento/+/+`.
+**Procedimento:** execuÃ§Ã£o do Subscriber com o filtro `monitoramento/+/+`.
 
-**Resultado obtido:** o monitor central recebeu corretamente as mensagens de CPU e memória RAM publicadas pelo agente.
+**Resultado obtido:** o monitor central recebeu corretamente as mensagens de CPU e memÃ³ria RAM publicadas pelo agente.
 
 **Status:** APROVADO.
 
 ### 3.5. Recebimento utilizando wildcard #
 
-**Procedimento:** execução do Subscriber com o filtro `monitoramento/#`, seguida da publicação das métricas pelo agente.
+**Procedimento:** execuÃ§Ã£o do Subscriber com o filtro `monitoramento/#`, seguida da publicaÃ§Ã£o das mÃ©tricas pelo agente.
 
-**Resultado obtido:** as mensagens correspondentes aos tópicos de CPU e memória RAM foram recebidas corretamente.
-
-**Status:** APROVADO.
-
-### 3.6. Validação de mensagens válidas e inválidas
-
-**Procedimento:** publicação de duas mensagens de CPU no tópico `monitoramento/maquina01/cpu`.
-
-- Mensagem válida: CPU de 25,5%.
-- Mensagem inválida: CPU de 112,5%.
-
-**Resultado obtido:** a mensagem válida foi recebida e armazenada. A mensagem inválida foi rejeitada pela validação do protocolo, pois ultrapassava o limite de 100%.
-
-Foi verificado que o valor inválido não substituiu a última leitura válida no estado em memória.
+**Resultado obtido:** as mensagens correspondentes aos tÃ³picos de CPU e memÃ³ria RAM foram recebidas corretamente.
 
 **Status:** APROVADO.
 
-## 4. Testes automatizados ? Primeira entrega
+### 3.6. ValidaÃ§Ã£o de mensagens vÃ¡lidas e invÃ¡lidas
+
+**Procedimento:** publicaÃ§Ã£o de duas mensagens de CPU no tÃ³pico `monitoramento/maquina01/cpu`.
+
+- Mensagem vÃ¡lida: CPU de 25,5%.
+- Mensagem invÃ¡lida: CPU de 112,5%.
+
+**Resultado obtido:** a mensagem vÃ¡lida foi recebida e armazenada. A mensagem invÃ¡lida foi rejeitada pela validaÃ§Ã£o do protocolo, pois ultrapassava o limite de 100%.
+
+Foi verificado que o valor invÃ¡lido nÃ£o substituiu a Ãºltima leitura vÃ¡lida no estado em memÃ³ria.
+
+**Status:** APROVADO.
+
+## 4. Testes automatizados â€” Primeira entrega
 
 Foi criado o arquivo `tests/test_integration.py`, utilizando a biblioteca `unittest` do Python.
 
 Foram implementados quatro testes:
 
-| Teste | Descrição | Resultado |
+| Teste | DescriÃ§Ã£o | Resultado |
 |---|---|---|
-| `test_filtro_wildcard` | Verifica o filtro padrão do Subscriber. | APROVADO |
+| `test_filtro_wildcard` | Verifica o filtro padrÃ£o do Subscriber. | APROVADO |
 | `test_recebimento_cpu_valida` | Verifica o recebimento e armazenamento de CPU. | APROVADO |
 | `test_recebimento_memoria_valida` | Verifica o recebimento e armazenamento de RAM. | APROVADO |
-| `test_mensagem_invalida_nao_atualiza_estado` | Verifica a rejeição de mensagens inválidas. | APROVADO |
+| `test_mensagem_invalida_nao_atualiza_estado` | Verifica a rejeiÃ§Ã£o de mensagens invÃ¡lidas. | APROVADO |
 
-**Comando utilizado para execução:**
+**Comando utilizado para execuÃ§Ã£o:**
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_integration.py" -v
@@ -114,15 +114,15 @@ Foram implementados quatro testes:
 
 **Status: APROVADO.**
 
-Os testes automatizados verificam o processamento das mensagens pelo callback do Subscriber, incluindo validação e atualização do estado em memória. A comunicação real com o broker foi verificada separadamente nos testes manuais.
+Os testes automatizados verificam o processamento das mensagens pelo callback do Subscriber, incluindo validaÃ§Ã£o e atualizaÃ§Ã£o do estado em memÃ³ria. A comunicaÃ§Ã£o real com o broker foi verificada separadamente nos testes manuais.
 
-## 5. Testes automatizados ? Segunda entrega
+## 5. Testes automatizados â€” Segunda entrega
 
-Na segunda entrega, foram ampliados os testes dos componentes do sistema, contemplando armazenamento de múltiplas máquinas, validações adicionais, comportamento dos Publishers e visualização consolidada.
+Na segunda entrega, foram ampliados os testes dos componentes do sistema, contemplando armazenamento de mÃºltiplas mÃ¡quinas, validaÃ§Ãµes adicionais, comportamento dos Publishers e visualizaÃ§Ã£o consolidada.
 
 ### 5.1. Testes gerais da equipe
 
-**Procedimento:** execução da suíte geral de testes automatizados utilizando o comando:
+**Procedimento:** execuÃ§Ã£o da suÃ­te geral de testes automatizados utilizando o comando:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -133,25 +133,25 @@ Na segunda entrega, foram ampliados os testes dos componentes do sistema, contem
 - Total de testes executados: 104.
 - Testes aprovados: 104.
 - Testes reprovados: 0.
-- Tempo de execução: aproximadamente 2,385 segundos.
+- Tempo de execuÃ§Ã£o: aproximadamente 2,385 segundos.
 
 Os testes abrangeram funcionalidades relacionadas a:
 
-- Estado central e armazenamento de múltiplas máquinas.
-- Atualização de métricas e horários.
-- Segurança do acesso concorrente ao estado.
-- Validação de identificadores e tópicos MQTT.
-- Validação de mensagens JSON.
-- Regras de CPU e memória RAM.
-- Tratamento de mensagens inválidas.
-- Visualização e atualização periódica da tabela.
-- Registro de conexões, desconexões e mensagens recebidas.
+- Estado central e armazenamento de mÃºltiplas mÃ¡quinas.
+- AtualizaÃ§Ã£o de mÃ©tricas e horÃ¡rios.
+- SeguranÃ§a do acesso concorrente ao estado.
+- ValidaÃ§Ã£o de identificadores e tÃ³picos MQTT.
+- ValidaÃ§Ã£o de mensagens JSON.
+- Regras de CPU e memÃ³ria RAM.
+- Tratamento de mensagens invÃ¡lidas.
+- VisualizaÃ§Ã£o e atualizaÃ§Ã£o periÃ³dica da tabela.
+- Registro de conexÃµes, desconexÃµes e mensagens recebidas.
 
 **Status: APROVADO.**
 
 ### 5.2. Testes automatizados do Publisher
 
-Foi executado o arquivo `tests/test_publisher.py`, responsável por verificar o comportamento dos agentes de monitoramento.
+Foi executado o arquivo `tests/test_publisher.py`, responsÃ¡vel por verificar o comportamento dos agentes de monitoramento.
 
 **Comando utilizado:**
 
@@ -161,12 +161,12 @@ Foi executado o arquivo `tests/test_publisher.py`, responsável por verificar o c
 
 Foram realizados quatro testes:
 
-| Teste | Descrição | Resultado |
+| Teste | DescriÃ§Ã£o | Resultado |
 |---|---|---|
 | `test_agentes_usam_ids_mqtt_diferentes` | Verifica se os agentes utilizam identificadores MQTT diferentes. | APROVADO |
-| `test_nao_publica_quando_desconectado` | Verifica o comportamento quando o broker está desconectado. | APROVADO |
-| `test_publica_cpu_e_memoria_no_mesmo_ciclo` | Verifica a publicação das duas métricas no mesmo ciclo. | APROVADO |
-| `test_reconexao_automatica_esta_configurada` | Verifica a configuração de reconexão automática. | APROVADO |
+| `test_nao_publica_quando_desconectado` | Verifica o comportamento quando o broker estÃ¡ desconectado. | APROVADO |
+| `test_publica_cpu_e_memoria_no_mesmo_ciclo` | Verifica a publicaÃ§Ã£o das duas mÃ©tricas no mesmo ciclo. | APROVADO |
+| `test_reconexao_automatica_esta_configurada` | Verifica a configuraÃ§Ã£o de reconexÃ£o automÃ¡tica. | APROVADO |
 
 **Resultado obtido:**
 
@@ -176,9 +176,9 @@ Foram realizados quatro testes:
 
 **Status: APROVADO.**
 
-### 5.3. Testes automatizados de integração
+### 5.3. Testes automatizados de integraÃ§Ã£o
 
-Foi executado novamente o arquivo `tests/test_integration.py` para verificar o recebimento das mensagens e a atualização do estado central.
+Foi executado novamente o arquivo `tests/test_integration.py` para verificar o recebimento das mensagens e a atualizaÃ§Ã£o do estado central.
 
 **Comando utilizado:**
 
@@ -188,12 +188,12 @@ Foi executado novamente o arquivo `tests/test_integration.py` para verificar o r
 
 Foram realizados quatro testes:
 
-| Teste | Descrição | Resultado |
+| Teste | DescriÃ§Ã£o | Resultado |
 |---|---|---|
-| `test_filtro_wildcard` | Verifica o filtro padrão utilizado pelo Subscriber. | APROVADO |
+| `test_filtro_wildcard` | Verifica o filtro padrÃ£o utilizado pelo Subscriber. | APROVADO |
 | `test_recebimento_cpu_valida` | Verifica o recebimento e armazenamento de CPU. | APROVADO |
 | `test_recebimento_memoria_valida` | Verifica o recebimento e armazenamento de RAM. | APROVADO |
-| `test_mensagem_invalida_nao_atualiza_estado` | Verifica a rejeição de mensagens inválidas sem alteração do último valor válido. | APROVADO |
+| `test_mensagem_invalida_nao_atualiza_estado` | Verifica a rejeiÃ§Ã£o de mensagens invÃ¡lidas sem alteraÃ§Ã£o do Ãºltimo valor vÃ¡lido. | APROVADO |
 
 **Resultado obtido:**
 
@@ -201,38 +201,38 @@ Foram realizados quatro testes:
 - Testes aprovados: 4.
 - Testes reprovados: 0.
 
-Durante a execução, o sistema registrou a rejeição de uma mensagem com CPU de 112,5%, mantendo o último valor válido armazenado.
+Durante a execuÃ§Ã£o, o sistema registrou a rejeiÃ§Ã£o de uma mensagem com CPU de 112,5%, mantendo o Ãºltimo valor vÃ¡lido armazenado.
 
 **Status: APROVADO.**
 
-## 6. Testes manuais de integração ? Segunda entrega
+## 6. Testes manuais de integraÃ§Ã£o â€” Segunda entrega
 
-### 6.1. Teste com múltiplos Publishers
+### 6.1. Teste com mÃºltiplos Publishers
 
-**Objetivo:** verificar a execução simultânea de três agentes de monitoramento conectados ao mesmo broker MQTT.
+**Objetivo:** verificar a execuÃ§Ã£o simultÃ¢nea de trÃªs agentes de monitoramento conectados ao mesmo broker MQTT.
 
 **Procedimento:**
 
-1. Inicialização do broker Mosquitto.
-2. Execução do Subscriber utilizando o filtro `monitoramento/+/+`.
-3. Execução simultânea de três Publishers com identificadores diferentes:
+1. InicializaÃ§Ã£o do broker Mosquitto.
+2. ExecuÃ§Ã£o do Subscriber utilizando o filtro `monitoramento/+/+`.
+3. ExecuÃ§Ã£o simultÃ¢nea de trÃªs Publishers com identificadores diferentes:
    - `maquina01`
    - `maquina02`
    - `maquina03`
-4. Configuração do intervalo de publicação de 5 segundos.
-5. Verificação das mensagens recebidas e da tabela consolidada.
+4. ConfiguraÃ§Ã£o do intervalo de publicaÃ§Ã£o de 5 segundos.
+5. VerificaÃ§Ã£o das mensagens recebidas e da tabela consolidada.
 
 **Resultado obtido:**
 
-Os três agentes conectaram-se ao mesmo broker e publicaram continuamente suas métricas de CPU e memória RAM, utilizando identificadores distintos.
+Os trÃªs agentes conectaram-se ao mesmo broker e publicaram continuamente suas mÃ©tricas de CPU e memÃ³ria RAM, utilizando identificadores distintos.
 
-O Mosquitto confirmou as conexões dos clientes `agente-maquina01`, `agente-maquina02` e `agente-maquina03`, além do recebimento e encaminhamento das publicações ao monitor central.
+O Mosquitto confirmou as conexÃµes dos clientes `agente-maquina01`, `agente-maquina02` e `agente-maquina03`, alÃ©m do recebimento e encaminhamento das publicaÃ§Ãµes ao monitor central.
 
-O Subscriber registrou as três máquinas separadamente na tabela consolidada.
+O Subscriber registrou as trÃªs mÃ¡quinas separadamente na tabela consolidada.
 
-Na captura realizada às 18:52:08 de 21/11/2026, foram observados os seguintes dados:
+Na captura realizada Ã s 18:52:08 de 21/11/2026, foram observados os seguintes dados:
 
-| Máquina | CPU | RAM |
+| MÃ¡quina | CPU | RAM |
 |---|---:|---:|
 | maquina01 | 36,1% | 3320,8 MB |
 | maquina02 | 35,3% | 3233,8 MB |
@@ -240,71 +240,71 @@ Na captura realizada às 18:52:08 de 21/11/2026, foram observados os seguintes da
 
 O monitor central apresentou:
 
-- Total de máquinas registradas: 3.
+- Total de mÃ¡quinas registradas: 3.
 - Mensagens recebidas: 158.
 - Mensagens descartadas: 0.
 
-As métricas e os horários de atualização foram exibidos separadamente para cada máquina.
+As mÃ©tricas e os horÃ¡rios de atualizaÃ§Ã£o foram exibidos separadamente para cada mÃ¡quina.
 
 **Status: APROVADO.**
 
-**Observação:** os três agentes foram executados no mesmo computador, utilizando identificadores diferentes e conectados ao broker local. A comunicação entre três computadores físicos distintos ainda não foi validada.
+**ObservaÃ§Ã£o:** os trÃªs agentes foram executados no mesmo computador, utilizando identificadores diferentes e conectados ao broker local. A comunicaÃ§Ã£o entre trÃªs computadores fÃ­sicos distintos ainda nÃ£o foi validada.
 
 ### 6.2. Teste da tabela consolidada
 
-**Objetivo:** verificar se o monitor central apresenta as métricas de todas as máquinas em uma única tabela.
+**Objetivo:** verificar se o monitor central apresenta as mÃ©tricas de todas as mÃ¡quinas em uma Ãºnica tabela.
 
-**Procedimento:** execução simultânea dos três Publishers e do Subscriber, observando a atualização periódica da tabela.
+**Procedimento:** execuÃ§Ã£o simultÃ¢nea dos trÃªs Publishers e do Subscriber, observando a atualizaÃ§Ã£o periÃ³dica da tabela.
 
-**Resultado obtido:** a tabela apresentou as três máquinas, com seus respectivos valores de CPU, memória RAM e horários da última atualização.
+**Resultado obtido:** a tabela apresentou as trÃªs mÃ¡quinas, com seus respectivos valores de CPU, memÃ³ria RAM e horÃ¡rios da Ãºltima atualizaÃ§Ã£o.
 
-O monitor também apresentou o total de mensagens recebidas e descartadas.
+O monitor tambÃ©m apresentou o total de mensagens recebidas e descartadas.
 
 **Status: APROVADO.**
 
-## 7. Testes pendentes de execução
+## 7. Testes pendentes de execuÃ§Ã£o
 
 
-### 7.1. Desconexão e reconexão do broker
+### 7.1. DesconexÃ£o e reconexÃ£o do broker
 
 **Resultado obtido:**
 
-Após a interrupção e reinicialização do broker Mosquitto, o Subscriber identificou a desconexão e iniciou automaticamente as tentativas de reconexão.
+ApÃ³s a interrupÃ§Ã£o e reinicializaÃ§Ã£o do broker Mosquitto, o Subscriber identificou a desconexÃ£o e iniciou automaticamente as tentativas de reconexÃ£o.
 
-Após o restabelecimento do broker, o Subscriber conectou-se novamente e refez a assinatura do filtro `monitoramento/+/+`.
+ApÃ³s o restabelecimento do broker, o Subscriber conectou-se novamente e refez a assinatura do filtro `monitoramento/+/+`.
 
-Os três Publishers também reconectaram automaticamente, sem necessidade de reiniciar os programas Python.
+Os trÃªs Publishers tambÃ©m reconectaram automaticamente, sem necessidade de reiniciar os programas Python.
 
 **Status: APROVADO.**
 
-## 8. Evidências dos testes
+## 8. EvidÃªncias dos testes
 
-As principais evidências são os registros dos terminais utilizados durante as execuções.
+As principais evidÃªncias sÃ£o os registros dos terminais utilizados durante as execuÃ§Ãµes.
 
 Devem ser reunidas capturas ou logs que demonstrem:
 
-- Inicialização do broker Mosquitto.
-- Conexão dos três Publishers.
-- Conexão e assinatura do Subscriber.
-- Publicação das métricas de CPU e memória RAM.
-- Tabela consolidada com as três máquinas.
+- InicializaÃ§Ã£o do broker Mosquitto.
+- ConexÃ£o dos trÃªs Publishers.
+- ConexÃ£o e assinatura do Subscriber.
+- PublicaÃ§Ã£o das mÃ©tricas de CPU e memÃ³ria RAM.
+- Tabela consolidada com as trÃªs mÃ¡quinas.
 - Contadores de mensagens recebidas e descartadas.
-- Rejeição de mensagens inválidas.
-- Resultados da execução dos testes automatizados.
-- Desconexão e reconexão do broker Mosquitto, incluindo os registros de reconexão automática dos três Publishers e do Subscriber.
+- RejeiÃ§Ã£o de mensagens invÃ¡lidas.
+- Resultados da execuÃ§Ã£o dos testes automatizados.
+- DesconexÃ£o e reconexÃ£o do broker Mosquitto, incluindo os registros de reconexÃ£o automÃ¡tica dos trÃªs Publishers e do Subscriber.
 
-## 9. Conclusão
+## 9. ConclusÃ£o
 
-Os testes realizados demonstraram o funcionamento dos principais componentes do sistema distribuído de monitoramento utilizando MQTT.
+Os testes realizados demonstraram o funcionamento dos principais componentes do sistema distribuÃ­do de monitoramento utilizando MQTT.
 
-Na primeira entrega, foi validada a comunicação básica entre Publisher, broker Mosquitto e Subscriber, além do funcionamento das validações do protocolo e do armazenamento das métricas em memória.
+Na primeira entrega, foi validada a comunicaÃ§Ã£o bÃ¡sica entre Publisher, broker Mosquitto e Subscriber, alÃ©m do funcionamento das validaÃ§Ãµes do protocolo e do armazenamento das mÃ©tricas em memÃ³ria.
 
-Na segunda entrega, foram ampliados os testes automatizados e realizada a integração prática de três agentes de monitoramento conectados simultaneamente ao mesmo broker.
+Na segunda entrega, foram ampliados os testes automatizados e realizada a integraÃ§Ã£o prÃ¡tica de trÃªs agentes de monitoramento conectados simultaneamente ao mesmo broker.
 
-O monitor central conseguiu registrar as três máquinas, apresentar suas métricas de CPU e memória RAM separadamente e atualizar os respectivos horários de recebimento.
+O monitor central conseguiu registrar as trÃªs mÃ¡quinas, apresentar suas mÃ©tricas de CPU e memÃ³ria RAM separadamente e atualizar os respectivos horÃ¡rios de recebimento.
 
-Durante o teste com múltiplos agentes, foram recebidas 158 mensagens, sem registros de mensagens descartadas.
+Durante o teste com mÃºltiplos agentes, foram recebidas 158 mensagens, sem registros de mensagens descartadas.
 
-Os testes automatizados gerais e os testes específicos de Publisher e integração também apresentaram resultados aprovados nas execuções registradas neste documento.
+Os testes automatizados gerais e os testes especÃ­ficos de Publisher e integraÃ§Ã£o tambÃ©m apresentaram resultados aprovados nas execuÃ§Ãµes registradas neste documento.
 
-O teste de desconexão e reconexão também foi realizado, confirmando a recuperação automática das conexões dos três Publishers e do Subscriber após o restabelecimento do broker Mosquitto.
+O teste de desconexÃ£o e reconexÃ£o tambÃ©m foi realizado, confirmando a recuperaÃ§Ã£o automÃ¡tica das conexÃµes dos trÃªs Publishers e do Subscriber apÃ³s o restabelecimento do broker Mosquitto.

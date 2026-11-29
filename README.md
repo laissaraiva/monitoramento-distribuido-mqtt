@@ -1,506 +1,416 @@
-# Monitoramento DistribuÌdo de Desempenho via MQTT
+# Monitoramento Distribu√≠do de Desempenho via MQTT
 
-**Universidade Federal de Pernambuco (UFPE)**  
-**Centro de Inform·tica (CIn)**  
-**Disciplina:** CIN0143 ? IntroduÁ„o aos Sistemas DistribuÌdos e Redes de Computadores  
+**Universidade Federal de Pernambuco (UFPE)**
+**Centro de Inform√°tica (CIn)**
+**Disciplina:** CIN0143 ‚Äî Introdu√ß√£o aos Sistemas Distribu√≠dos e Redes de Computadores
 **Equipe:** 06
 
-## 1. DescriÁ„o do projeto
+## 1. Descri√ß√£o do projeto
 
-Este projeto tem como objetivo desenvolver um sistema distribuÌdo para monitoramento de desempenho de computadores, utilizando o protocolo MQTT e a arquitetura Publisher/Subscriber.
+Sistema distribu√≠do para monitorar o desempenho de computadores usando o protocolo MQTT e a arquitetura Publisher/Subscriber.
 
-O sistema permite coletar mÈtricas de CPU e memÛria RAM de diferentes m·quinas e envi·-las para um monitor central, respons·vel por receber, organizar e apresentar as informaÁıes.
+Cada computador monitorado roda um **agente** que coleta CPU e mem√≥ria RAM e publica no broker **Eclipse Mosquitto**. O **monitor central** assina os t√≥picos com wildcards, valida as mensagens, guarda o estado e o hist√≥rico em mem√≥ria e serve um **dashboard web** que pode ser aberto no navegador de qualquer m√°quina da rede.
 
-A comunicaÁ„o È intermediada pelo broker MQTT Eclipse Mosquitto, permitindo que os agentes publiquem informaÁıes sem depender de uma comunicaÁ„o direta com o monitor central.
+Na Entrega 3, a interface principal deixou de ser a tabela no terminal e passou a ser o dashboard gr√°fico (`python -m server.dashboard`), com:
+
+- tabela de todas as m√°quinas com as duas m√©tricas;
+- gr√°ficos de evolu√ß√£o de CPU e mem√≥ria por m√°quina;
+- alerta visual de m√°quina indispon√≠vel quando o agente para de publicar;
+- filtros e ordena√ß√£o na tela;
+- aviso visual de perda de conex√£o com o broker e com o servidor do dashboard;
+- troca do filtro de assinatura MQTT e do broker (host e porta) pela pr√≥pria tela.
 
 ## 2. Tecnologias utilizadas
 
 | Tecnologia | Finalidade |
 |---|---|
-| Python | Desenvolvimento dos agentes e do monitor central |
-| MQTT | Protocolo de comunicaÁ„o entre os componentes |
-| Eclipse Mosquitto | Broker respons·vel pelo encaminhamento das mensagens |
-| Paho MQTT | Biblioteca Python utilizada para comunicaÁ„o MQTT |
-| psutil | Biblioteca Python utilizada para coleta das mÈtricas |
-| JSON | Formato das mensagens transmitidas |
-| unittest | Biblioteca utilizada para os testes automatizados |
+| Python 3 | Agentes, monitor central e servidor do dashboard |
+| MQTT / Eclipse Mosquitto | Protocolo e broker de mensagens |
+| Paho MQTT | Cliente MQTT em Python |
+| psutil | Coleta das m√©tricas de CPU e mem√≥ria |
+| Flask | Servidor web do dashboard e API JSON |
+| HTML, CSS e JavaScript | Interface gr√°fica no navegador |
+| Chart.js 4.4.7 | Gr√°ficos (c√≥pia local em `web/vendor/`, funciona sem internet) |
+| unittest | Testes automatizados |
 
 ### Justificativa da escolha
 
-O MQTT foi escolhido por ser um protocolo leve, apropriado para a transmiss„o periÛdica de informaÁıes entre dispositivos distribuÌdos.
+O MQTT √© leve e apropriado para envio peri√≥dico de m√©tricas. O Publisher/Subscriber desacopla os agentes do monitor: nenhum agente conhece o monitor, s√≥ o broker.
 
-A arquitetura Publisher/Subscriber permite desacoplar os agentes respons·veis pela coleta do monitor central respons·vel pela visualizaÁ„o.
+A interface √© **web local** porque qualquer m√°quina do laborat√≥rio abre `http://<ip-do-servidor>:8080` sem instalar nada, permitindo v√°rios usu√°rios ao mesmo tempo. Uma janela desktop s√≥ apareceria na m√°quina que a executa.
 
-O Eclipse Mosquitto foi selecionado por ser um broker MQTT de cÛdigo aberto, compatÌvel com a arquitetura proposta e de f·cil execuÁ„o em ambiente local.
+O navegador consulta a API a cada 2 s (tabela) e a cada 3 s (gr√°ficos). Isso basta para a tela se atualizar sozinha, sem WebSocket nem SSE.
 
 ## 3. Arquitetura do sistema
 
-O sistema È composto por trÍs elementos principais:
-
-**Agente (Publisher):** executado em cada computador monitorado. … respons·vel por coletar mÈtricas de CPU e memÛria RAM e publicar os dados em tÛpicos MQTT.
-
-**Broker MQTT (Mosquitto):** recebe as publicaÁıes dos agentes e encaminha as mensagens aos clientes inscritos nos tÛpicos correspondentes.
-
-**Monitor central (Subscriber):** recebe as mensagens utilizando wildcards MQTT, organiza o estado das m·quinas em memÛria e apresenta as informaÁıes em uma tabela consolidada no terminal.
-
-Fluxo de comunicaÁ„o:
-
 ```text
-        Agente 1 (Publisher) ??????
-                                 ?
-        Agente 2 (Publisher) ????????? Broker MQTT
-                                 ?       Mosquitto
-        Agente N (Publisher) ??????          ?
-                                            ?
-                                    Monitor central
-                                      (Subscriber)
-                                            ?
-                                            ?
-                                     Estado em memÛria
-                                            ?
-                                            ?
-                                  Tabela consolidada
+ Agente maquina01 ‚îÄ‚îê
+ Agente maquina02 ‚îÄ‚îº‚îÄ‚îÄ‚ñ∫ Broker MQTT ‚îÄ‚îÄ‚îÄ‚ñ∫ MonitorCentral (paho, thread pr√≥pria)
+ Agente maquinaNN ‚îÄ‚îò    (Mosquitto)        ‚îÇ valida (common/validation.py)
+                                           ‚ñº
+                                      EstadoCentral (server/state.py)
+                                      √∫ltima leitura + hist√≥rico + status
+                                           ‚îÇ
+                                           ‚ñº
+                                  Servidor Flask (server/dashboard.py)
+                                  GET /api/estado   GET /api/historico
+                                  POST /api/filtro  POST /api/broker
+                                           ‚îÇ  HTTP (consulta a cada 2‚Äì3 s)
+                                           ‚ñº
+                         Navegadores em qualquer m√°quina da rede
+                         (web/index.html, app.js, filtros.js, charts.js)
 ```
 
-A documentaÁ„o detalhada da arquitetura est· disponÌvel em [docs/architecture.md](docs/architecture.md).
+- **Agente (`agent/`)**: coleta CPU e mem√≥ria com `psutil` e publica a cada 5 s.
+- **Broker (Mosquitto)**: encaminha as publica√ß√µes aos assinantes.
+- **MonitorCentral (`server/subscriber.py`)**: assina `monitoramento/+/+` (ou outro filtro), valida cada mensagem e atualiza o estado. Mensagens inv√°lidas s√£o descartadas e registradas nos eventos. Pode rodar com a tabela no terminal (`python -m server.subscriber`, da Entrega 2) ou em segundo plano dentro do dashboard.
+- **EstadoCentral (`server/state.py`)**: guarda, por m√°quina, a √∫ltima leitura de CPU e mem√≥ria, o hor√°rio da √∫ltima atualiza√ß√£o e um **hist√≥rico** de at√© 120 pontos por m√©trica. O **status** (`online` ou `indisponivel`) √© calculado a cada consulta: a m√°quina fica indispon√≠vel quando passa mais tempo que o `--timeout-agente` (padr√£o 15 s) sem publicar, e volta a `online` sozinha ao chegar uma nova leitura.
+- **Dashboard (`server/dashboard.py` + `web/`)**: Flask servindo a p√°gina e a API JSON. Toda rota `/api/*` responde JSON, inclusive em erro.
 
-## 4. MÈtricas monitoradas
+A documenta√ß√£o detalhada da arquitetura est√° em [docs/architecture.md](docs/architecture.md).
 
-As duas mÈtricas escolhidas s„o:
+## 4. M√©tricas monitoradas
 
-- **CPU:** percentual geral de utilizaÁ„o e informaÁıes de utilizaÁ„o por n˙cleo lÛgico.
-- **MemÛria RAM:** quantidade total, utilizada e livre.
+- **CPU:** percentual geral de uso (e uso por n√∫cleo no campo `detalhes`).
+- **Mem√≥ria RAM:** mem√≥ria usada em MB (e total, livre e percentual no campo `detalhes`).
 
-A coleta È realizada com a biblioteca Python `psutil`.
+O intervalo de publica√ß√£o padr√£o √© **5 segundos** (`--intervalo` no agente). Os gr√°ficos mostram o **percentual de uso** das duas m√©tricas.
 
-O intervalo de amostragem padr„o È de **5 segundos**, podendo ser configurado na execuÁ„o do agente.
-
-## 5. Hierarquia de tÛpicos MQTT
-
-Os tÛpicos seguem o padr„o:
+## 5. Hierarquia de t√≥picos MQTT
 
 ```text
 monitoramento/<id_maquina>/cpu
 monitoramento/<id_maquina>/memoria
 ```
 
-Exemplos:
-
-```text
-monitoramento/maquina01/cpu
-monitoramento/maquina01/memoria
-
-monitoramento/maquina02/cpu
-monitoramento/maquina02/memoria
-
-monitoramento/maquina03/cpu
-monitoramento/maquina03/memoria
-```
-
-### UtilizaÁ„o de wildcards
-
-O monitor central utiliza wildcards MQTT para receber as mÈtricas de diferentes computadores.
+### Utiliza√ß√£o de wildcards
 
 | Assinatura | Finalidade |
 |---|---|
-| `monitoramento/+/cpu` | Receber CPU de todas as m·quinas |
-| `monitoramento/+/memoria` | Receber memÛria de todas as m·quinas |
-| `monitoramento/+/+` | Receber CPU e memÛria de todas as m·quinas |
-| `monitoramento/#` | Receber todos os tÛpicos abaixo de `monitoramento` |
+| `monitoramento/+/+` | CPU e mem√≥ria de todas as m√°quinas (padr√£o) |
+| `monitoramento/+/cpu` | S√≥ CPU de todas as m√°quinas |
+| `monitoramento/+/memoria` | S√≥ mem√≥ria de todas as m√°quinas |
+| `monitoramento/maquina01/+` | Todas as m√©tricas de uma m√°quina |
+| `monitoramento/#` | Tudo abaixo de `monitoramento` |
 
-O wildcard `+` representa exatamente um nÌvel do tÛpico, enquanto `#` representa todos os nÌveis restantes.
+`+` representa exatamente um n√≠vel e `#` todos os n√≠veis restantes (s√≥ no √∫ltimo n√≠vel). O filtro pode ser trocado **na tela** e √© validado por `common/filtros.py`. Ele precisa come√ßar com `monitoramento/`, n√£o pode ter n√≠veis vazios nem espa√ßos, e `+`/`#` precisam ocupar o n√≠vel inteiro.
 
-Os wildcards s„o utilizados nas assinaturas do Subscriber, n„o nos tÛpicos de publicaÁ„o dos agentes.
+### Qualidade de servi√ßo (QoS)
 
-### Qualidade de serviÁo (QoS)
-
-Foi escolhido **QoS 0** para a transmiss„o periÛdica das mÈtricas.
-
-Essa configuraÁ„o prioriza simplicidade e baixo custo de comunicaÁ„o. Como novas leituras s„o publicadas regularmente, a perda eventual de uma mensagem pode ser compensada por uma mediÁ„o posterior.
-
-O QoS 0 n„o garante a entrega de cada publicaÁ„o.
+Usamos **QoS 0**: as leituras s√£o peri√≥dicas, ent√£o uma mensagem perdida √© substitu√≠da pela seguinte, sem o custo de confirma√ß√µes.
 
 ## 6. Formato das mensagens
 
-As mensagens s„o transmitidas em JSON, seguindo o contrato definido em `docs/protocol.md`.
-
-Exemplo de uma publicaÁ„o de CPU:
+Mensagens em JSON, conforme [docs/protocol.md](docs/protocol.md):
 
 ```json
-{
-  "valor": 25.5,
-  "unidade": "%",
-  "timestamp": "2026-11-21T18:00:00-03:00"
-}
+{ "valor": 25.5, "unidade": "%",  "timestamp": "2026-11-29T18:00:00-03:00" }
+{ "valor": 8192, "unidade": "MB", "timestamp": "2026-11-29T18:00:00-03:00" }
 ```
 
-Exemplo de uma publicaÁ„o de memÛria:
-
-```json
-{
-  "valor": 8192,
-  "unidade": "MB",
-  "timestamp": "2026-11-21T18:00:00-03:00"
-}
-```
-
-Esses exemplos representam o formato mÌnimo das mensagens. O agente tambÈm publica informaÁıes complementares no campo opcional `detalhes`, como utilizaÁ„o por n˙cleo da CPU e informaÁıes de memÛria total, livre e percentual.
-
-O protocolo define os campos obrigatÛrios, as unidades, os identificadores das m·quinas e as regras de validaÁ„o, disponÌveis em [docs/protocol.md](docs/protocol.md).
+O agente tamb√©m envia o campo opcional `detalhes` (uso por n√∫cleo; mem√≥ria total, livre e percentual). Mensagens sem campos obrigat√≥rios ou com valores fora da faixa (por exemplo, CPU acima de 100%) s√£o descartadas, e o motivo aparece no painel de eventos do dashboard.
 
 ## 7. Modelagem do estado central
 
-O monitor central mantÈm os dados em memÛria, organizados por identificador de m·quina.
+O `EstadoCentral` (`server/state.py`) guarda tudo em mem√≥ria, protegido por `threading.Lock`, porque o cliente MQTT e as requisi√ß√µes do Flask rodam em threads diferentes:
 
-Para cada computador, a estrutura implementada armazena:
+- por m√°quina: identificador, √∫ltima CPU, √∫ltima mem√≥ria e hor√°rio da √∫ltima atualiza√ß√£o;
+- hist√≥rico por m√°quina e m√©trica: fila com no m√°ximo 120 pontos `{"t": <ISO>, "valor": <percentual>}`, ou seja, cerca de 10 minutos a 5 s por leitura;
+- `snapshot_dashboard()`: calcula o status de cada m√°quina comparando o hor√°rio atual com a √∫ltima atualiza√ß√£o e o `timeout_agente`.
 
-- Identificador da m·quina.
-- ⁄ltimas mÈtricas de CPU recebidas.
-- ⁄ltimas mÈtricas de memÛria RAM recebidas.
-- Data e hor·rio da ˙ltima atualizaÁ„o.
+Cada m√°quina tem seu pr√≥prio registro, ent√£o a atualiza√ß√£o de um agente n√£o sobrescreve a dos outros. O estado **n√£o √© persistido**: ao reiniciar o dashboard, o hist√≥rico recome√ßa vazio.
 
-Essa estrutura est· implementada no componente `server/state.py`, utilizando estruturas em memÛria e mecanismos de sincronizaÁ„o para proteger o acesso concorrente aos dados.
-
-Cada m·quina mantÈm suas prÛprias mÈtricas, evitando que as atualizaÁıes de um agente sobrescrevam as informaÁıes dos demais.
-
-O Subscriber consulta esse estado para apresentar as informaÁıes na tabela consolidada do terminal.
-
-## 8. Estrutura do repositÛrio
+## 8. Estrutura do reposit√≥rio
 
 ```text
 monitoramento-distribuido-mqtt/
-??? agent/
-?   ??? collector.py
-?   ??? publisher.py
-?
-??? common/
-?   ??? validation.py
-?
-??? config/
-?   ??? mosquitto.conf
-?
-??? docs/
-?   ??? architecture.md
-?   ??? protocol.md
-?   ??? testing.md
-?
-??? server/
-?   ??? state.py
-?   ??? subscriber.py
-?
-??? tests/
-?   ??? test_integration.py
-?   ??? test_publisher.py
-?   ??? test_state.py
-?   ??? test_validation.py
-?   ??? test_visualizacao.py
-?
-??? .gitignore
-??? README.md
-??? requirements.txt
+‚îú‚îÄ‚îÄ agent/
+‚îÇ   ‚îú‚îÄ‚îÄ collector.py          # coleta CPU e mem√≥ria com psutil
+‚îÇ   ‚îî‚îÄ‚îÄ publisher.py          # agente MQTT (python -m agent.publisher)
+‚îú‚îÄ‚îÄ common/
+‚îÇ   ‚îú‚îÄ‚îÄ validation.py         # valida√ß√£o do protocolo das mensagens
+‚îÇ   ‚îî‚îÄ‚îÄ filtros.py            # valida√ß√£o do filtro de assinatura digitado na tela
+‚îú‚îÄ‚îÄ config/
+‚îÇ   ‚îú‚îÄ‚îÄ mosquitto.conf        # broker s√≥ local (127.0.0.1)
+‚îÇ   ‚îî‚îÄ‚îÄ mosquitto-lan.conf    # broker aberto na rede do laborat√≥rio (0.0.0.0)
+‚îú‚îÄ‚îÄ docs/
+‚îÇ   ‚îú‚îÄ‚îÄ architecture.md
+‚îÇ   ‚îú‚îÄ‚îÄ protocol.md
+‚îÇ   ‚îú‚îÄ‚îÄ testing.md            # testes da Entrega 2
+‚îÇ   ‚îú‚îÄ‚îÄ testes-agentes-entrega2.md
+‚îÇ   ‚îî‚îÄ‚îÄ testing-entrega3.md   # relat√≥rio de testes da Entrega 3
+‚îú‚îÄ‚îÄ server/
+‚îÇ   ‚îú‚îÄ‚îÄ state.py              # EstadoCentral: √∫ltima leitura, hist√≥rico e status
+‚îÇ   ‚îú‚îÄ‚îÄ subscriber.py         # MonitorCentral (terminal ou segundo plano)
+‚îÇ   ‚îî‚îÄ‚îÄ dashboard.py          # servidor Flask + API (python -m server.dashboard)
+‚îú‚îÄ‚îÄ web/
+‚îÇ   ‚îú‚îÄ‚îÄ index.html            # p√°gina √∫nica do dashboard
+‚îÇ   ‚îú‚îÄ‚îÄ style.css
+‚îÇ   ‚îú‚îÄ‚îÄ app.js                # tabela, faixas, eventos, formul√°rios de filtro e broker
+‚îÇ   ‚îú‚îÄ‚îÄ filtros.js            # filtros e ordena√ß√£o locais da tabela
+‚îÇ   ‚îú‚îÄ‚îÄ charts.js             # gr√°ficos de evolu√ß√£o (Chart.js)
+‚îÇ   ‚îî‚îÄ‚îÄ vendor/chart.umd.min.js
+‚îú‚îÄ‚îÄ tests/                    # testes automatizados (unittest)
+‚îú‚îÄ‚îÄ requirements.txt
+‚îî‚îÄ‚îÄ README.md
 ```
 
-As pastas possuem as seguintes responsabilidades:
+## 9. Instala√ß√£o do ambiente
 
-- `agent/`: contÈm os componentes respons·veis pela coleta e publicaÁ„o das mÈtricas.
-- `common/`: contÈm as funÁıes compartilhadas de validaÁ„o do protocolo.
-- `config/`: contÈm a configuraÁ„o do broker Mosquitto.
-- `docs/`: re˙ne a documentaÁ„o da arquitetura, do protocolo e dos testes.
-- `server/`: contÈm o monitor central e a implementaÁ„o do estado em memÛria.
-- `tests/`: contÈm os testes automatizados dos componentes e da integraÁ„o do sistema.
+### Pr√©-requisitos
 
-## 9. InstalaÁ„o do ambiente
+- **Python 3.9 ou superior** (testado com 3.13).
+- **Eclipse Mosquitto**, s√≥ na m√°quina que vai rodar o broker:
+  - Windows: instalador em https://mosquitto.org/download/ (instala em `C:\Program Files\mosquitto`).
+  - macOS: `brew install mosquitto`.
+  - Linux (Debian/Ubuntu): `sudo apt install mosquitto mosquitto-clients`.
+- Um navegador atual (Chrome, Edge, Safari ou Firefox). N√£o √© preciso internet: o Chart.js est√° no reposit√≥rio.
 
-### PrÈ-requisitos
-
-Para executar o projeto, È necess·rio ter:
-
-- Python 3 instalado.
-- Eclipse Mosquitto instalado.
-- Bibliotecas Python definidas em `requirements.txt`.
-
-No Windows, o Mosquitto pode ser instalado utilizando o instalador disponibilizado no site oficial:
-
-https://mosquitto.org/download/
-
-No macOS, a instalaÁ„o pode ser realizada com o Homebrew:
+### Clonar e criar o ambiente Python
 
 ```bash
-brew install mosquitto
+git clone https://github.com/laissaraiva/monitoramento-distribuido-mqtt.git
+cd monitoramento-distribuido-mqtt
 ```
 
-Para verificar se o Mosquitto est· disponÌvel:
-
-```bash
-mosquitto -h
-```
-
-### ConfiguraÁ„o do ambiente Python
-
-Na raiz do repositÛrio, crie um ambiente virtual.
-
-No Windows (PowerShell):
+Windows (PowerShell):
 
 ```powershell
 py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-No Linux/macOS:
+Linux/macOS:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-Instale as dependÍncias:
-
-```bash
 pip install -r requirements.txt
 ```
 
-### ConfiguraÁ„o do broker
+O `requirements.txt` instala `paho-mqtt`, `psutil` e `flask`. Fa√ßa isso em **todas** as m√°quinas que v√£o rodar agente ou dashboard.
 
-O arquivo `config/mosquitto.conf` contÈm:
+Para conferir a instala√ß√£o:
 
-```conf
-listener 1883 127.0.0.1
-allow_anonymous true
+```bash
+python -m server.dashboard --help
 ```
 
-Essa configuraÁ„o permite conexıes MQTT locais na porta `1883`.
+No Windows, sem ativar o `.venv`, use sempre `.\.venv\Scripts\python.exe` no lugar de `python` nos comandos abaixo.
 
-**Importante:** o broker est· limitado ao endereÁo `127.0.0.1`, exclusivamente para desenvolvimento e testes no mesmo computador. A comunicaÁ„o entre diferentes m·quinas exigir· uma configuraÁ„o de rede apropriada e mecanismos de seguranÁa.
+### Configura√ß√£o do broker
+
+| Arquivo | Uso |
+|---|---|
+| `config/mosquitto.conf` | `listener 1883 127.0.0.1`: s√≥ aceita conex√µes da pr√≥pria m√°quina (testes locais). |
+| `config/mosquitto-lan.conf` | `listener 1883 0.0.0.0`: aceita agentes de outras m√°quinas da rede. |
+
+> **Aten√ß√£o:** as duas configura√ß√µes usam `allow_anonymous true`, sem senha e sem TLS. Use a de rede s√≥ na rede do laborat√≥rio.
+
+### Firewall
+
+Na m√°quina do broker e do dashboard, libere as portas **1883** (MQTT) e **8080** (dashboard).
+
+Windows, em um PowerShell **como administrador**:
+
+```powershell
+netsh advfirewall firewall add rule name="Mosquitto 1883" dir=in action=allow protocol=TCP localport=1883
+netsh advfirewall firewall add rule name="Dashboard 8080" dir=in action=allow protocol=TCP localport=8080
+```
+
+Se o Windows perguntar se o Python ou o Mosquitto podem acessar a rede, permita em **redes privadas**. No macOS, aceite o aviso *"Permitir conex√µes de entrada"* para o Python e o Mosquitto. No Linux com `ufw`: `sudo ufw allow 1883/tcp` e `sudo ufw allow 8080/tcp`.
 
 ## 10. Como executar o projeto
 
-Todos os comandos devem ser executados a partir da raiz do repositÛrio.
+Todos os comandos s√£o executados na raiz do reposit√≥rio. Os passos abaixo seguem a ordem recomendada, mas ela √© flex√≠vel: agentes e dashboard reconectam sozinhos quando o broker sobe depois.
 
-Para a execuÁ„o completa, s„o necess·rios cinco terminais: um para o broker, um para o monitor central e trÍs para os agentes de monitoramento.
+Para descobrir o IP da m√°quina do broker: `ipconfig` no Windows, `ipconfig getifaddr en0` no macOS ou `ip addr` no Linux. Use o IPv4 da rede local, por exemplo `192.168.0.10`.
 
-### Terminal 1 ? Iniciar o broker
+### Passo 1 ‚Äî Broker (m√°quina A)
 
-No Windows (PowerShell):
-
-```powershell
-& "C:\Program Files\mosquitto\mosquitto.exe" -c ".\config\mosquitto.conf" -v
-```
-
-No Linux/macOS:
-
-```bash
-mosquitto -c config/mosquitto.conf -v
-```
-
-O broker dever· iniciar na porta `1883`.
-
-Caso a porta j· esteja sendo utilizada por outra inst‚ncia do Mosquitto, verifique o serviÁo em execuÁ„o antes de iniciar outro broker.
-
-### Terminal 2 ? Iniciar o Subscriber
-
-No Windows:
+Em rede (v√°rias m√°quinas):
 
 ```powershell
-.\.venv\Scripts\python.exe -m server.subscriber
+# Windows
+& "C:\Program Files\mosquitto\mosquitto.exe" -c ".\config\mosquitto-lan.conf" -v
 ```
-
-No Linux/macOS:
 
 ```bash
-python -m server.subscriber
+# Linux/macOS
+mosquitto -c config/mosquitto-lan.conf -v
 ```
 
-O Subscriber utilizar· o filtro padr„o:
+S√≥ local (tudo na mesma m√°quina): troque `mosquitto-lan.conf` por `mosquitto.conf`.
+
+> Se aparecer erro de porta em uso, j√° h√° um Mosquitto rodando como servi√ßo. Pare-o (Windows: `net stop mosquitto` como administrador; macOS: `brew services stop mosquitto`) ou use o servi√ßo existente.
+
+### Passo 2 ‚Äî Dashboard (normalmente na m√°quina A)
+
+```bash
+python -m server.dashboard --host 127.0.0.1
+```
+
+Se o dashboard estiver em outra m√°quina, use `--host <ip-do-broker>`. Op√ß√µes √∫teis:
+
+| Op√ß√£o | Padr√£o | Descri√ß√£o |
+|---|---|---|
+| `--host` / `--porta` | `127.0.0.1` / `1883` | Broker inicial (d√° para trocar na tela) |
+| `--filtro` | `monitoramento/+/+` | Filtro de assinatura inicial (d√° para trocar na tela) |
+| `--timeout-agente` | `15` (m√≠nimo 2) | Segundos sem dados at√© a m√°quina ficar indispon√≠vel |
+| `--web-host` / `--web-porta` | `0.0.0.0` / `8080` | Onde o dashboard escuta |
+| `--log` | `monitor.log` | Arquivo de log |
+
+Ao subir, ele imprime os endere√ßos de acesso:
 
 ```text
-monitoramento/+/+
+Broker MQTT: 127.0.0.1:1883 | filtro: monitoramento/+/+ | timeout: 15 s
+Dashboard dispon√≠vel em:
+  http://localhost:8080
+  http://192.168.0.10:8080
+Ctrl+C para encerrar.
 ```
 
-A tabela consolidada ser· atualizada automaticamente a cada 5 segundos, conforme a configuraÁ„o padr„o.
+### Passo 3 ‚Äî Agentes (um por m√°quina monitorada)
 
-TambÈm È possÌvel configurar o intervalo de atualizaÁ„o:
-
-```powershell
-.\.venv\Scripts\python.exe -m server.subscriber --intervalo-tabela 5
-```
-
-### Terminal 3 ? Iniciar o Publisher da maquina01
-
-No Windows:
-
-```powershell
-.\.venv\Scripts\python.exe -m agent.publisher --id maquina01 --intervalo 5
-```
-
-No Linux/macOS:
+Em cada m√°quina, com um `--id` **diferente**:
 
 ```bash
-python -m agent.publisher --id maquina01 --intervalo 5
+python -m agent.publisher --id maquina01 --host <ip-do-broker>
+python -m agent.publisher --id maquina02 --host <ip-do-broker>   # em outra m√°quina
+python -m agent.publisher --id maquina03 --host <ip-do-broker>   # em outra m√°quina
 ```
 
-### Terminal 4 ? Iniciar o Publisher da maquina02
+Sem `--id`, o agente usa o nome da m√°quina. Para testar tudo num s√≥ computador, abra tr√™s terminais e use `--host 127.0.0.1` com ids diferentes.
 
-No Windows:
+### Passo 4 ‚Äî Abrir a interface
+
+No navegador da m√°quina A: **http://localhost:8080**. Em qualquer outra m√°quina da rede, use o endere√ßo com o IP que o dashboard imprimiu, por exemplo **http://192.168.0.10:8080**.
+
+Em cerca de 10 s as m√°quinas aparecem na tabela e nos gr√°ficos, sem precisar apertar F5. Host, porta do broker e filtro de assinatura podem ser trocados pela pr√≥pria tela, sem reiniciar nada.
+
+> No macOS, a porta 5000 costuma estar ocupada pelo AirPlay, mas a 8080 (padr√£o) n√£o. Se a 8080 estiver em uso, rode com `--web-porta 8081`.
+
+### Modo terminal (Entrega 2)
+
+O monitor com tabela no terminal continua dispon√≠vel:
+
+```bash
+python -m server.subscriber --host <ip-do-broker>
+```
+
+## 11. Interface gr√°fica
+
+Tudo fica numa √∫nica p√°gina, `web/index.html`:
+
+| √Årea | O que faz |
+|---|---|
+| **Faixas no topo** | Vermelha *"Sem conex√£o com o servidor do dashboard"* quando o navegador n√£o alcan√ßa a API. √Çmbar quando o **broker est√° desconectado**, com o motivo. Vermelha listando as **m√°quinas indispon√≠veis**. As faixas somem sozinhas quando o problema √© resolvido. |
+| **Resumo** | Estado do broker (host:porta), filtro ativo, n¬∫ de m√°quinas (online e indispon√≠veis, timeout), mensagens recebidas e descartadas, hor√°rio do servidor. |
+| **Tabela de m√°quinas** | Todas as m√°quinas com status, CPU (% com barra), mem√≥ria (MB e % com barra) e tempo desde a √∫ltima leitura. M√°quina indispon√≠vel fica com a **linha vermelha**. Com o broker fora, as linhas ficam √¢mbar com *"sem dados (broker offline)"*. |
+| **Filtros e ordena√ß√£o** | Busca por nome da m√°quina, m√©trica (todas, CPU, mem√≥ria), status, valor m√≠nimo (%), ordena√ß√£o por m√°quina, CPU ou mem√≥ria, crescente ou decrescente, e bot√£o *Limpar*. Valem **s√≥ no seu navegador**: cada usu√°rio filtra sem afetar os outros. |
+| **Gr√°ficos de evolu√ß√£o** | Uso de CPU (%) e de mem√≥ria (%) ao longo do tempo, uma linha por m√°quina. O seletor *Exibir* mostra todas ou uma m√°quina. Mostram o hist√≥rico j√° guardado ao abrir a p√°gina. Falha ao carregar o hist√≥rico aparece em texto sobre os gr√°ficos. |
+| **Filtro de assinatura MQTT** | Muda o t√≥pico assinado **pelo servidor** (vale para todos os navegadores). Tem atalhos *Todas*, *S√≥ CPU* e *S√≥ mem√≥ria*, e o bot√£o *Aplicar* mostra "Aplicando...". Filtro inv√°lido mostra o erro em portugu√™s abaixo do campo e nada muda. |
+| **Broker MQTT** | Troca host e porta do broker e reconecta. Dados inv√°lidos (por exemplo, porta 99999) mostram o erro abaixo do campo. |
+| **Eventos recentes** | √öltimos eventos do monitor: conex√µes, quedas, trocas de filtro e **mensagens descartadas com o motivo**. Avisos aparecem destacados. |
+
+## 12. Demonstra√ß√µes
+
+### 12.1 Queda de um agente
+
+1. Suba o broker, o dashboard e **tr√™s agentes** (`maquina01`, `maquina02`, `maquina03`). Confira as tr√™s como **ONLINE**.
+2. No terminal do `maquina02`, aperte **Ctrl+C**.
+3. Resultado esperado em at√© **15 s** (o `--timeout-agente` padr√£o):
+   - a linha do `maquina02` fica **vermelha** com status *INDISPON√çVEL*;
+   - aparece a **faixa vermelha** de m√°quinas indispon√≠veis;
+   - a linha do `maquina02` nos gr√°ficos **para de crescer**;
+   - as outras m√°quinas seguem normais.
+4. Rode de novo `python -m agent.publisher --id maquina02 --host <ip-do-broker>`. Em at√© 5 s a m√°quina **volta a ONLINE sozinha** e a faixa some.
+
+### 12.2 Queda do broker
+
+1. Pare o Mosquitto (Ctrl+C no terminal dele).
+2. Em poucos segundos aparece a **faixa √¢mbar** *"Broker MQTT desconectado"* com o motivo, as linhas ficam √¢mbar com *"sem dados (broker offline)"* e o painel de eventos mostra as tentativas de reconex√£o.
+3. Suba o Mosquitto de novo. O dashboard e os agentes reconectam sozinhos, a faixa some e os dados voltam.
+
+### 12.3 Troca de broker pela tela
+
+1. No painel *Broker MQTT*, informe a porta `99999` e clique em *Reconectar*. Aparece *"A porta deve estar entre 1 e 65535."* e nada muda.
+2. Informe o IP e a porta `1883` do broker correto. O monitor reconecta, refaz a assinatura e os dados continuam chegando.
+
+### 12.4 Troca do filtro de assinatura
+
+1. Clique em *S√≥ CPU* e *Aplicar*. S√≥ a CPU continua sendo atualizada, e o filtro ativo muda em todos os navegadores em at√© 2 s.
+2. Digite `x` e aplique. Aparece o erro em portugu√™s e o filtro n√£o muda.
+3. Clique em *Todas* e *Aplicar* para voltar ao normal.
+
+### 12.5 Mensagem inv√°lida
+
+Com o `mosquitto_pub` (vem com o Mosquitto):
+
+```bash
+mosquitto_pub -h <ip-do-broker> -t monitoramento/maquina01/cpu -m "{}"
+mosquitto_pub -h <ip-do-broker> -t monitoramento/maquina01/cpu -m '{"valor": 150, "unidade": "%", "timestamp": "2026-11-29T18:00:00-03:00"}'
+```
+
+No Windows (PowerShell), use `& "C:\Program Files\mosquitto\mosquitto_pub.exe"` no lugar de `mosquitto_pub`. O painel de eventos de **todos** os navegadores mostra o motivo do descarte (*campos obrigat√≥rios ausentes* e *valor de CPU fora da faixa*), o contador de descartadas sobe e os dados da m√°quina real n√£o mudam.
+
+## 13. Testes realizados
+
+### Testes automatizados
 
 ```powershell
-.\.venv\Scripts\python.exe -m agent.publisher --id maquina02 --intervalo 5
+# Windows
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test*.py" -v
 ```
-
-No Linux/macOS:
 
 ```bash
-python -m agent.publisher --id maquina02 --intervalo 5
+# Linux/macOS
+python -m unittest discover -s tests -p "test*.py" -v
 ```
 
-### Terminal 5 ? Iniciar o Publisher da maquina03
+Resultado na `main` da Entrega 3: **221 testes, todos aprovados**.
 
-No Windows:
+| Arquivo | Testes | O que cobre |
+|---|---|---|
+| `test_validation.py` | 46 | Valida√ß√£o do protocolo das mensagens |
+| `test_dashboard_api.py` | 47 | Rotas `/api/*`, formato do contrato, erros 400/404/405/500 sempre em JSON |
+| `test_subscriber_dashboard.py` | 39 | Execu√ß√£o em segundo plano, troca de filtro e de broker, estado do broker |
+| `test_visualizacao.py` | 33 | Tabela do terminal (Entrega 2) |
+| `test_state_dashboard.py` | 25 | Hist√≥rico, limite de 120 pontos, timeout e retorno a online |
+| `test_state.py` | 17 | Estado central e concorr√™ncia |
+| `test_filtros.py` | 6 | Filtros de assinatura aceitos e rejeitados |
+| `test_publisher.py` | 4 | Agente |
+| `test_integration.py` | 4 | Integra√ß√£o agente ‚Üí monitor |
 
-```powershell
-.\.venv\Scripts\python.exe -m agent.publisher --id maquina03 --intervalo 5
-```
+### Testes dos cen√°rios
 
-No Linux/macOS:
+Os oito cen√°rios do roteiro foram executados com sucesso: subida, v√°rios usu√°rios, filtro de assinatura, queda de agente, queda do broker, queda do dashboard, mensagem inv√°lida e troca de broker. A execu√ß√£o foi em uma m√°quina Windows, com broker, dashboard, tr√™s agentes e navegador no mesmo computador. O roteiro, o ambiente e os resultados est√£o em [docs/testing-entrega3.md](docs/testing-entrega3.md), que tamb√©m traz os comandos para repetir o teste com os agentes em m√°quinas diferentes (`config/mosquitto-lan.conf` e `--host <ip-do-broker>`).
 
-```bash
-python -m agent.publisher --id maquina03 --intervalo 5
-```
+Os testes das entregas anteriores est√£o em [docs/testing.md](docs/testing.md) e [docs/testes-agentes-entrega2.md](docs/testes-agentes-entrega2.md).
 
-### Executar com outros identificadores
+## 14. Estado atual do projeto
 
-… possÌvel iniciar outros agentes utilizando identificadores diferentes, desde que cada um siga as regras definidas no protocolo.
+- Agentes que publicam CPU e mem√≥ria a cada 5 s, em v√°rias m√°quinas ao mesmo tempo.
+- Broker Mosquitto com configura√ß√£o local e de rede.
+- Monitor central com wildcards, valida√ß√£o das mensagens e reconex√£o autom√°tica.
+- Estado em mem√≥ria com hist√≥rico (120 pontos por m√©trica) e status de disponibilidade por timeout.
+- Dashboard web acess√≠vel de qualquer m√°quina da rede, com:
+  - tabela;
+  - gr√°ficos;
+  - alertas de indisponibilidade;
+  - filtros e ordena√ß√£o locais;
+  - troca de filtro de assinatura e de broker pela tela;
+  - faixas de erro;
+  - painel de eventos.
+- Monitor em terminal da Entrega 2 mantido.
+- 221 testes automatizados.
 
-Exemplo:
+## 15. Limita√ß√µes
 
-```bash
-python -m agent.publisher --id maquina04 --intervalo 5
-```
-
-Cada Publisher realizar· a coleta e publicaÁ„o das mÈtricas de CPU e memÛria RAM de forma independente.
-
-### Resultado esperado
-
-O terminal do Subscriber dever· exibir uma tabela consolidada semelhante a:
-
-```text
-Monitor central | broker 127.0.0.1:1883 (conectado)
-
-M¡QUINA    CPU     RAM                ⁄LTIMA ATUALIZA«√O
----------  ------  -----------------  ------------------
-maquina01  36.1 %  3320.8 MB (91.8%)  18:52:07 (h· 0s)
-maquina02  35.3 %  3233.8 MB (89.4%)  18:52:05 (h· 3s)
-maquina03  29.2 %  3298.2 MB (91.2%)  18:52:06 (h· 1s)
-```
-
-Os valores apresentados s„o ilustrativos. As mÈtricas exibidas correspondem aos dados coletados pelos agentes em execuÁ„o.
-
-## 11. Testes realizados
-
-Foram realizados testes manuais e automatizados para verificar o funcionamento dos componentes do sistema.
-
-Os testes manuais contemplaram:
-
-- InicializaÁ„o do Mosquitto utilizando o arquivo `config/mosquitto.conf`.
-- ComunicaÁ„o b·sica entre Publisher e Subscriber utilizando os comandos `mosquitto_pub` e `mosquitto_sub`.
-- Conex„o dos componentes Python com o broker MQTT.
-- PublicaÁ„o e recebimento das mÈtricas de CPU e memÛria RAM.
-- VerificaÁ„o do intervalo de publicaÁ„o de 5 segundos.
-- Recebimento de mensagens utilizando o wildcard `+`.
-- Recebimento de mensagens utilizando o wildcard `#`.
-- AceitaÁ„o de mensagens v·lidas.
-- RejeiÁ„o de mensagens inv·lidas, incluindo valores de CPU acima de 100%.
-- ExecuÁ„o simult‚nea de trÍs Publishers com identificadores diferentes.
-- AtualizaÁ„o da tabela consolidada com as informaÁıes das trÍs m·quinas.
-- Desconex„o e reconex„o autom·tica dos clientes apÛs a interrupÁ„o e o restabelecimento do broker Mosquitto.
-
-TambÈm foram realizados testes automatizados utilizando a biblioteca `unittest` do Python.
-
-Na execuÁ„o geral da suÌte de testes, foram obtidos os seguintes resultados:
-
-- Total de testes executados: 104.
-- Testes aprovados: 104.
-- Testes reprovados: 0.
-- Tempo de execuÁ„o: aproximadamente 2,385 segundos.
-
-O arquivo `tests/test_publisher.py` foi executado separadamente, apresentando:
-
-- Total de testes: 4.
-- Testes aprovados: 4.
-- Testes reprovados: 0.
-
-O arquivo `tests/test_integration.py` tambÈm foi executado separadamente, apresentando:
-
-- Total de testes: 4.
-- Testes aprovados: 4.
-- Testes reprovados: 0.
-
-### Teste com m˙ltiplos agentes
-
-Foi realizada uma execuÁ„o pr·tica com trÍs Publishers simult‚neos:
-
-- `maquina01`
-- `maquina02`
-- `maquina03`
-
-Durante o teste, o monitor central apresentou as trÍs m·quinas separadamente na tabela consolidada.
-
-Na execuÁ„o registrada, foram observados:
-
-- Total de m·quinas registradas: 3.
-- Mensagens recebidas: 158.
-- Mensagens descartadas: 0.
-
-O teste demonstrou que os trÍs agentes conseguiram publicar suas mÈtricas utilizando o mesmo broker MQTT.
-
-### Teste de desconex„o e reconex„o
-
-Foi realizada a interrupÁ„o e a reinicializaÁ„o do broker Mosquitto durante a execuÁ„o dos componentes.
-
-O Subscriber identificou a perda da conex„o, iniciou tentativas de reconex„o e, apÛs o restabelecimento do broker, conectou-se novamente e refez a assinatura do filtro `monitoramento/+/+`.
-
-Os trÍs Publishers tambÈm reconectaram automaticamente, sem necessidade de reiniciar os programas Python.
-
-Os procedimentos completos e os resultados dos testes est„o disponÌveis em [docs/testing.md](docs/testing.md).
-
-### Executar os testes automatizados
-
-No Windows:
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-No Linux/macOS:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-## 12. Estado atual do projeto
-
-A segunda entrega do projeto ampliou a implementaÁ„o dos componentes MQTT, permitindo o monitoramento simult‚neo de m˙ltiplas m·quinas, a visualizaÁ„o consolidada das mÈtricas e a recuperaÁ„o autom·tica das conexıes.
-
-Atualmente, o sistema possui:
-
-- Agentes Publishers em Python, respons·veis pela coleta e publicaÁ„o das mÈtricas de CPU e memÛria RAM.
-- ExecuÁ„o simult‚nea de m˙ltiplos Publishers utilizando identificadores diferentes.
-- Broker Eclipse Mosquitto configurado para execuÁ„o local.
-- Monitor central Subscriber, respons·vel por receber mensagens utilizando wildcards MQTT.
-- Tabela consolidada com CPU, memÛria RAM e ˙ltima atualizaÁ„o de cada m·quina.
-- AtualizaÁ„o periÛdica das informaÁıes no monitor central.
-- Estrutura de armazenamento do estado das m·quinas em memÛria.
-- MÛdulo compartilhado de validaÁ„o das mensagens.
-- Tratamento de mensagens inv·lidas, impedindo alteraÁıes indevidas no estado central.
-- Reconex„o autom·tica dos Publishers e do Subscriber apÛs a interrupÁ„o do broker.
-- DocumentaÁ„o da arquitetura e do protocolo.
-- Testes manuais e automatizados de integraÁ„o.
-
-Os testes realizados demonstraram o funcionamento dos principais componentes e a comunicaÁ„o simult‚nea de trÍs agentes com o monitor central em ambiente local.
-
-## 13. LimitaÁıes da configuraÁ„o atual
-
-- Os testes de comunicaÁ„o com m˙ltiplos agentes foram realizados localmente, utilizando `127.0.0.1` e identificadores diferentes.
-- A comunicaÁ„o entre trÍs computadores fÌsicos distintos ainda n„o foi validada.
-- A configuraÁ„o atual do broker permite acesso anÙnimo somente na interface local.
-- N„o foram implementados mecanismos de autenticaÁ„o e criptografia para comunicaÁ„o externa.
-- O estado das m·quinas È mantido em memÛria, sem persistÍncia apÛs o encerramento do monitor central.
+- **Sem autentica√ß√£o nem criptografia:** o broker aceita conex√µes an√¥nimas e sem TLS, e o dashboard n√£o tem login. Qualquer pessoa na rede pode publicar no broker, abrir o dashboard e trocar o filtro ou o broker. Use s√≥ em rede confi√°vel (laborat√≥rio).
+- **Estado s√≥ em mem√≥ria:** ao reiniciar o dashboard, a lista de m√°quinas e o hist√≥rico recome√ßam vazios. O hist√≥rico guarda no m√°ximo 120 pontos por m√©trica (cerca de 10 minutos).
+- **Servidor de desenvolvimento do Flask:** adequado para o laborat√≥rio, n√£o para produ√ß√£o.
+- **Atualiza√ß√£o por consulta peri√≥dica:** a tela consulta a API a cada 2 s (tabela) e 3 s (gr√°ficos), ent√£o h√° at√© cerca de 2‚Äì3 s de atraso al√©m do intervalo de 5 s do agente.
+- **Configura√ß√µes globais:** o filtro de assinatura e o broker valem para todos os usu√°rios, porque h√° um √∫nico monitor. S√≥ os filtros e a ordena√ß√£o da tabela s√£o individuais.
+- **QoS 0:** uma leitura pode ser perdida. A seguinte a substitui.
+- **Teste registrado em uma √∫nica m√°quina:** os cen√°rios foram executados com todos os componentes no mesmo computador. A configura√ß√£o de rede (`mosquitto-lan.conf`, dashboard em `0.0.0.0`) est√° pronta para m√°quinas diferentes, mas esse teste n√£o est√° registrado.

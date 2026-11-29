@@ -3,15 +3,16 @@
 
 ## Objetivo
 
-Desenvolver um sistema distribuído de monitoramento de desempenho que utiliza MQTT para transmitir métricas de CPU e memória RAM de diferentes computadores para um monitor central.
+Desenvolver um sistema distribuído de monitoramento de desempenho que utiliza MQTT para transmitir métricas de CPU e memória RAM de diferentes computadores para um monitor central, com um dashboard web acessível de qualquer máquina da rede.
 
 ## Arquitetura adotada
 
-O sistema utiliza o modelo Publisher/Subscriber, composto por três elementos:
+O sistema utiliza o modelo Publisher/Subscriber, composto por quatro elementos:
 
-1. **Agente (Publisher):** coleta periodicamente as métricas da máquina com a biblioteca psutil e publica mensagens MQTT.
+1. **Agente (Publisher):** coleta periodicamente as métricas da máquina com a biblioteca psutil e publica mensagens MQTT (`agent/`).
 2. **Broker (Mosquitto):** recebe as publicações dos agentes e as distribui aos assinantes interessados.
-3. **Monitor central (Subscriber):** recebe as métricas usando wildcards, armazena o último estado conhecido por máquina e exibe as informações.
+3. **Monitor central (Subscriber):** recebe as métricas usando wildcards, valida cada mensagem e atualiza o estado em memória (`server/subscriber.py` e `server/state.py`).
+4. **Dashboard web (Entrega 3):** servidor Flask que roda o monitor em segundo plano e expõe o estado por uma API JSON. Uma página HTML/JS consulta essa API e mostra tabela, gráficos, alertas e erros (`server/dashboard.py` e `web/`).
 
 ## Diagrama da arquitetura
 
@@ -20,9 +21,15 @@ flowchart TD
     A[Agente 1 - CPU e RAM] --> B[Broker MQTT - Mosquitto]
     C[Agente 2 - CPU e RAM] --> B
     D[Agente N - CPU e RAM] --> B
-    B --> E[Monitor central - Subscriber]
-    E --> F[Estado das máquinas em memória]
+    B --> E[MonitorCentral - Subscriber]
+    E --> F[EstadoCentral: última leitura, histórico e status]
+    F --> G[Servidor Flask - API /api/*]
+    G --> H[Navegador 1]
+    G --> I[Navegador 2]
+    G --> J[Navegador N]
 ```
+
+O cliente MQTT (paho) roda em thread própria (`loop_start`), e o Flask atende as requisições em outras threads (`threaded=True`). O `EstadoCentral` é protegido por `threading.Lock`.
 
 ## Hierarquia de tópicos
 
@@ -40,12 +47,14 @@ Exemplos:
 
 - `monitoramento/+/cpu`: CPU de todas as máquinas.
 - `monitoramento/+/memoria`: memória de todas as máquinas.
-- `monitoramento/+/+`: as duas métricas de todas as máquinas.
+- `monitoramento/+/+`: as duas métricas de todas as máquinas (padrão).
 - `monitoramento/#`: todos os tópicos abaixo de monitoramento.
+
+O filtro de assinatura pode ser trocado em tempo de execução pela interface (`POST /api/filtro`). O novo filtro é validado por `common/filtros.py` antes do `unsubscribe`/`subscribe`.
 
 ## Qualidade de serviço
 
-Será utilizado QoS 0 nas publicações periódicas.
+É utilizado QoS 0 nas publicações periódicas.
 
 Essa escolha reduz o custo de comunicação e é adequada ao cenário de monitoramento contínuo, no qual novas leituras são publicadas regularmente.
 
@@ -56,22 +65,37 @@ A entrega de cada mensagem não é garantida.
 1. CPU: uso geral e por núcleo lógico.
 2. Memória RAM: total, utilizada e livre.
 
-Intervalo inicial de coleta: 5 segundos, configurável.
+Intervalo de coleta: 5 segundos, configurável.
 
-## Estrutura de estado prevista
+## Estado central
 
-O monitor central manterá uma estrutura em memória organizada pelo identificador de cada máquina.
+O monitor central mantém uma estrutura em memória organizada pelo identificador de cada máquina (`server/state.py`):
 
-Para cada máquina, serão armazenadas as últimas métricas de CPU e memória, além do horário da última atualização.
+- últimas métricas de CPU e memória e horário da última atualização;
+- histórico de até 120 pontos por máquina e métrica (percentual de uso), usado nos gráficos;
+- status de disponibilidade, calculado a cada consulta: `indisponivel` quando a máquina passa mais que `timeout_agente` segundos (padrão 15 s, três vezes o intervalo do agente) sem publicar, e `online` de novo assim que chega uma leitura.
+
+O estado não é persistido: ao reiniciar o monitor, ele recomeça vazio.
+
+## API do dashboard
+
+| Rota | Função |
+|---|---|
+| `GET /api/estado` | Broker (conectado, host, porta, erro), filtro, timeout, contadores, máquinas com status e eventos recentes |
+| `GET /api/historico` | Histórico de CPU e memória (%) por máquina |
+| `POST /api/filtro` | Troca o filtro de assinatura; filtro inválido devolve 400 com erro em português |
+| `POST /api/broker` | Troca host e porta do broker e reconecta; dados inválidos devolvem 400 |
+
+Toda rota `/api/*` devolve JSON, inclusive em erros 400, 404, 405 e 500. O navegador consulta `/api/estado` a cada 2 s e `/api/historico` a cada 3 s.
 
 ## Formato das mensagens
 
-As mensagens serão transmitidas em JSON.
-
-A definição detalhada dos campos, das unidades, dos timestamps e das regras de validação será documentada em `docs/protocol.md`.
+As mensagens são transmitidas em JSON. A definição dos campos, das unidades, dos timestamps e das regras de validação está em `docs/protocol.md`.
 
 ## Segurança e ambiente
 
-O broker de desenvolvimento será executado inicialmente em `127.0.0.1:1883`, com acesso local.
+- `config/mosquitto.conf`: broker em `127.0.0.1:1883`, só acesso local.
+- `config/mosquitto-lan.conf`: broker em `0.0.0.0:1883`, para agentes de outras máquinas da rede do laboratório.
+- O dashboard escuta em `0.0.0.0:8080` por padrão.
 
-Autenticação e comunicação segura deverão ser configuradas antes de disponibilizar o broker em rede externa.
+Não há autenticação nem TLS no broker nem no dashboard. Essa configuração deve ser usada apenas em rede confiável. Autenticação e comunicação segura deveriam ser configuradas antes de expor o sistema a uma rede externa.
