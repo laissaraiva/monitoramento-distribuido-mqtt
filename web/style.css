@@ -137,6 +137,27 @@ code {
   overflow-wrap: anywhere;
 }
 
+.faixa-link {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--vermelho);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.faixa-link:hover {
+  text-decoration: none;
+}
+
+.faixa-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.25);
+}
+
 .conteudo {
   max-width: 1400px;
   margin: 0 auto;
@@ -405,6 +426,9 @@ input[aria-invalid="true"]:focus-visible {
 
 .tabela-rolagem {
   overflow-x: auto;
+  /* Com 200 máquinas a tabela rola por dentro e o cabeçalho fica fixo */
+  overflow-y: auto;
+  max-height: min(560px, 70vh);
 }
 
 .tabela {
@@ -423,6 +447,15 @@ input[aria-invalid="true"]:focus-visible {
   padding: 8px 10px;
   border-bottom: 2px solid var(--borda);
   white-space: nowrap;
+}
+
+.tabela thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--superficie);
+  border-bottom: 0;
+  box-shadow: inset 0 -2px 0 var(--borda);
 }
 
 .tabela td {
