@@ -5,7 +5,7 @@
     const LIMITE_LINHAS = 10;
 
     // Pontos pedidos só para montar o ranking (1 = leitura mais recente de cada máquina)
-    const PONTOS_RANKING = 3;
+    const PONTOS_RANKING = 1;
 
     const INTERVALO_ATUALIZACAO_MS = 3000;
 
