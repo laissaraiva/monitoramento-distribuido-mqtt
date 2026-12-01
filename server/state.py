@@ -11,7 +11,8 @@ import threading
 from collections import deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from itertools import islice
+from typing import Any, Deque, Dict, Iterable, List, Optional, Tuple
 
 from common.validation import (
     CAMPOS_OBRIGATORIOS_PAYLOAD,
@@ -250,18 +251,27 @@ class EstadoCentral:
     # Formato: { "maquina01": {"cpu": [{"t": "<ISO>", "valor": 12.5}, ...], "memoria": [...]}, ... }
     # Toda máquina conhecida traz as duas chaves, com lista vazia se a métrica ainda não tem pontos
     # Devolve cópias, então quem chamar pode mexer no retorno sem afetar o estado
-    def historico_todas(self) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
+    def historico_todas(
+        self,
+        maquinas: Optional[Iterable[str]] = None,
+        pontos: Optional[int] = None,
+    ) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
+        if pontos is not None and (isinstance(pontos, bool) or not isinstance(pontos, int) or pontos < 1):
+            raise ValueError(f"A quantidade de pontos deve ser um inteiro maior ou igual a 1, mas recebeu {pontos!r}.")
         with self._lock:
+            ids = sorted(self._maquinas) if maquinas is None else sorted(set(maquinas) & self._maquinas.keys())
             return {
                 id_maquina: {
-                    metrica: [
-                        dict(ponto)
-                        for ponto in self._historico.get((id_maquina, metrica), ())
-                    ]
+                    metrica: self._ultimos_pontos(id_maquina, metrica, pontos)
                     for metrica in ("cpu", "memoria")
                 }
-                for id_maquina in sorted(self._maquinas)
+                for id_maquina in ids
             }
+
+    def _ultimos_pontos(self, id_maquina: str, metrica: str, pontos: Optional[int]) -> List[Dict[str, Any]]:
+        serie = self._historico.get((id_maquina, metrica), ())
+        inicio = 0 if pontos is None else max(0, len(serie) - pontos)
+        return [dict(ponto) for ponto in islice(serie, inicio, None)]
 
     # Retrato pro dashboard, no formato do campo "maquinas" de GET /api/estado
     

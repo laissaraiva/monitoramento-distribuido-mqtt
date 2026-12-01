@@ -85,8 +85,9 @@ class TestApiEstado(BaseApi):
         self.assertIsNotNone(datetime.fromisoformat(dados["servidor_hora"]).utcoffset())
 
     def test_maquinas_com_as_duas_metricas(self):
-        self.estado.atualizar("maquina01", "cpu", cpu(12.5), AGORA - timedelta(seconds=3))
-        self.estado.atualizar("maquina01", "memoria", mem(4096.0, 51.2), AGORA - timedelta(seconds=3))
+        ha_3s = datetime.now(FUSO) - timedelta(seconds=3)
+        self.estado.atualizar("maquina01", "cpu", cpu(12.5), ha_3s)
+        self.estado.atualizar("maquina01", "memoria", mem(4096.0, 51.2), ha_3s)
         maquina = self.estado_json()["maquinas"][0]
         self.assertEqual(maquina["id_maquina"], "maquina01")
         self.assertEqual(maquina["status"], "online")
@@ -176,6 +177,73 @@ class TestApiHistorico(BaseApi):
         self.assertEqual([p["valor"] for p in historico["maquina01"]["memoria"]], [55.5])
         self.assertEqual(set(historico["maquina01"]["cpu"][0]), {"t", "valor"})
         datetime.fromisoformat(historico["maquina01"]["cpu"][0]["t"])
+
+    def preencher(self, ids=("maquina01", "maquina02", "maquina03"), leituras=5):
+        for id_maquina in ids:
+            for i in range(leituras):
+                instante = AGORA - timedelta(seconds=leituras - i)
+                self.estado.atualizar(id_maquina, "cpu", cpu(float(i)), instante)
+                self.estado.atualizar(id_maquina, "memoria", mem(percentual=float(50 + i)), instante)
+
+    def test_filtro_por_uma_maquina(self):
+        self.preencher()
+        historico = self.http.get("/api/historico?maquina=maquina02").get_json()
+        self.assertEqual(list(historico), ["maquina02"])
+        self.assertEqual(len(historico["maquina02"]["cpu"]), 5)
+
+    def test_filtro_por_varias_maquinas(self):
+        self.preencher()
+        resposta = self.http.get("/api/historico?maquina=maquina03&maquina=maquina01")
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(list(resposta.get_json()), ["maquina01", "maquina03"])
+
+    def test_maquina_desconhecida_e_ignorada(self):
+        self.preencher()
+        resposta = self.http.get("/api/historico?maquina=naoexiste&maquina=maquina01")
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(list(resposta.get_json()), ["maquina01"])
+        self.assertEqual(self.http.get("/api/historico?maquina=naoexiste").get_json(), {})
+
+    def test_pontos_devolve_os_mais_recentes(self):
+        self.preencher(leituras=5)
+        historico = self.http.get("/api/historico?pontos=2").get_json()
+        self.assertEqual(list(historico), ["maquina01", "maquina02", "maquina03"])
+        self.assertEqual([p["valor"] for p in historico["maquina01"]["cpu"]], [3.0, 4.0])
+        self.assertEqual([p["valor"] for p in historico["maquina01"]["memoria"]], [53.0, 54.0])
+
+    def test_pontos_maior_que_o_historico_devolve_tudo(self):
+        self.preencher(leituras=3)
+        historico = self.http.get("/api/historico?pontos=500").get_json()
+        self.assertEqual(len(historico["maquina01"]["cpu"]), 3)
+
+    def test_maquina_e_pontos_juntos(self):
+        self.preencher()
+        historico = self.http.get("/api/historico?maquina=maquina02&pontos=1").get_json()
+        self.assertEqual(list(historico), ["maquina02"])
+        self.assertEqual([p["valor"] for p in historico["maquina02"]["cpu"]], [4.0])
+        self.assertEqual([p["valor"] for p in historico["maquina02"]["memoria"]], [54.0])
+
+    def test_sem_parametros_continua_devolvendo_tudo(self):
+        self.preencher()
+        historico = self.http.get("/api/historico").get_json()
+        self.assertEqual(list(historico), ["maquina01", "maquina02", "maquina03"])
+        self.assertEqual(len(historico["maquina03"]["memoria"]), 5)
+
+    def test_parametros_invalidos_devolvem_400_em_portugues(self):
+        self.preencher()
+        for consulta in ("pontos=0", "pontos=-1", "pontos=abc", "pontos=", "pontos=1.5", "maquina=", "maquina=%20"):
+            with self.subTest(consulta=consulta):
+                resposta = self.http.get(f"/api/historico?{consulta}")
+                self.assertEqual(resposta.status_code, 400)
+                corpo = resposta.get_json()
+                self.assertFalse(corpo["ok"])
+                self.assertTrue(corpo["erro"])
+
+    def test_estado_rejeita_pontos_invalido(self):
+        for invalido in (0, -3, 1.5, True, "2"):
+            with self.subTest(pontos=invalido):
+                with self.assertRaises(ValueError):
+                    self.estado.historico_todas(pontos=invalido)
 
 
 class TestApiFiltro(BaseApi):

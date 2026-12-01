@@ -54,6 +54,25 @@ def _corpo_json() -> Dict[str, Any]:
     return dados
 
 
+def _maquinas_da_consulta() -> Optional[List[str]]:
+    if "maquina" not in request.args:
+        return None
+    maquinas = [valor.strip() for valor in request.args.getlist("maquina")]
+    if not all(maquinas):
+        raise ValueError("Informe o id da máquina em ?maquina=, por exemplo ?maquina=maquina01.")
+    return maquinas
+
+
+def _pontos_da_consulta() -> Optional[int]:
+    texto = request.args.get("pontos")
+    if texto is None:
+        return None
+    texto = texto.strip()
+    if not (texto.isascii() and texto.isdigit()) or int(texto) < 1:
+        raise ValueError(f"O parâmetro 'pontos' deve ser um número inteiro maior que zero, mas recebeu '{texto}'.")
+    return int(texto)
+
+
 def _erro_400(exc: ValueError):
     return jsonify({"ok": False, "erro": str(exc)}), 400
 
@@ -88,7 +107,12 @@ def criar_app(monitor: MonitorCentral, pasta_web: str = "web") -> Flask:
 
     @app.get("/api/historico")
     def api_historico():
-        return jsonify(monitor.estado.historico_todas())
+        try:
+            maquinas = _maquinas_da_consulta()
+            pontos = _pontos_da_consulta()
+        except ValueError as exc:
+            return _erro_400(exc)
+        return jsonify(monitor.estado.historico_todas(maquinas=maquinas, pontos=pontos))
 
     # Nas duas rotas abaixo, ValueError é "dado inválido digitado pela pessoa" (o texto já vem
     # em português do monitor) e vira 400. Qualquer outra exceção é bug e cai no 500.
