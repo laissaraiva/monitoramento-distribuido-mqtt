@@ -6,6 +6,11 @@
   const DURACAO_FAIXA_RECONECTADO_MS = 5000;
   const TITULO_BASE = document.title;
 
+  // Com muitas máquinas a faixa de indisponíveis mostra só os primeiros nomes
+  const MAX_NOMES_FAIXA = 10;
+  // Abra o dashboard com ?perf=1 para medir o tempo de cada renderizar() no console
+  const MEDIR_DESEMPENHO = new URLSearchParams(window.location.search).has("perf");
+
   const el = {};
 
   let ultimoEstado = null;
@@ -16,6 +21,11 @@
   let temporizadorReconectado = null;
 
   let assinaturaEventos = null;
+  let assinaturaIndisponiveis = null;
+
+  // Uma linha de tabela por máquina, reaproveitada a cada atualização (id_maquina -> linha)
+  const linhasPorMaquina = new Map();
+  let linhaVaziaEmCache = { texto: null, tr: null };
 
   function criar(tag, classe, texto) {
     const elemento = document.createElement(tag);
@@ -28,11 +38,19 @@
     return typeof valor === "number" && Number.isFinite(valor);
   }
 
+  const formatadores = new Map();
+
   function formatarNumero(valor, casas) {
-    return valor.toLocaleString("pt-BR", {
-      minimumFractionDigits: casas,
-      maximumFractionDigits: casas,
-    });
+    // Intl.NumberFormat é caro de criar: com 200 máquinas seriam centenas de criações a cada 2 s
+    let formatador = formatadores.get(casas);
+    if (!formatador) {
+      formatador = new Intl.NumberFormat("pt-BR", {
+        minimumFractionDigits: casas,
+        maximumFractionDigits: casas,
+      });
+      formatadores.set(casas, formatador);
+    }
+    return formatador.format(valor);
   }
 
   function plural(n, singular, pluralTexto) {
@@ -219,11 +237,42 @@
     brokerConectadoAntes = true;
   }
 
+  function mostrarIndisponiveisNaTabela() {
+    // Atalho do "e mais N": limpa os outros filtros e filtra a tabela por Indisponível
+    const padroes = { "f-busca": "", "f-metrica": "todas", "f-minimo": "", "f-status": "indisponivel" };
+    Object.entries(padroes).forEach(([id, valor]) => {
+      const campo = document.getElementById(id);
+      if (campo) campo.value = valor;
+    });
+    renderizar();
+    const titulo = document.getElementById("titulo-maquinas");
+    if (titulo) titulo.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function montarDetalheIndisponiveis(detalhe, nomes, timeout) {
+    const visiveis = nomes.slice(0, MAX_NOMES_FAIXA);
+    const resto = nomes.length - visiveis.length;
+
+    const partes = [document.createTextNode(visiveis.join(", "))];
+    if (resto > 0) {
+      const botao = criar("button", "faixa-link", `e mais ${resto}`);
+      botao.type = "button";
+      botao.title = "Mostrar todas as máquinas indisponíveis na tabela";
+      botao.addEventListener("click", mostrarIndisponiveisNaTabela);
+      partes.push(document.createTextNode(" "), botao);
+    }
+    if (ehNumero(timeout)) {
+      partes.push(document.createTextNode(` (sem publicar há mais de ${formatarNumero(timeout, 0)} s)`));
+    }
+    detalhe.replaceChildren(...partes);
+  }
+
   function atualizarAlertaIndisponiveis(estado) {
     const faixa = el.bannerIndisponiveis;
 
     if (!estado.broker.conectado) {
       faixa.hidden = true;
+      assinaturaIndisponiveis = null;
       document.title = `(!) Broker desconectado - ${TITULO_BASE}`;
       return;
     }
@@ -234,63 +283,92 @@
 
     if (nomes.length === 0) {
       faixa.hidden = true;
+      assinaturaIndisponiveis = null;
       document.title = TITULO_BASE;
       return;
     }
 
     const rotulo = plural(nomes.length, "indisponível", "indisponíveis");
-    let detalhe = nomes.join(", ");
-    if (ehNumero(estado.timeout_agente)) {
-      detalhe += ` (sem publicar há mais de ${formatarNumero(estado.timeout_agente, 0)} s)`;
+    const titulo = `${nomes.length} ${plural(nomes.length, "máquina", "máquinas")} ${rotulo}:`;
+
+    // Só mexe no DOM quando o texto muda (evita recriar o botão "e mais N" a cada 2 s)
+    const assinatura = [titulo, nomes.slice(0, MAX_NOMES_FAIXA).join(","), estado.timeout_agente].join("|");
+    if (assinatura !== assinaturaIndisponiveis) {
+      assinaturaIndisponiveis = assinatura;
+      faixa.querySelector(".faixa-titulo").textContent = titulo;
+      montarDetalheIndisponiveis(faixa.querySelector(".faixa-detalhe"), nomes, estado.timeout_agente);
     }
-    faixa.querySelector(".faixa-titulo").textContent =
-      `${nomes.length} ${plural(nomes.length, "máquina", "máquinas")} ${rotulo}:`;
-    faixa.querySelector(".faixa-detalhe").textContent = detalhe;
     faixa.hidden = false;
     document.title = `(!) ${nomes.length} ${rotulo} - ${TITULO_BASE}`;
   }
 
-  function criarBarra(percentual, rotulo) {
-    const limitado = Math.min(100, Math.max(0, percentual));
+  // Tabela: cada linha é criada uma vez e só os textos que mudaram são atualizados
+
+  function definirTexto(no, texto) {
+    if (no.textContent !== texto) no.textContent = texto;
+  }
+
+  function definirClasse(no, classe) {
+    if (no.className !== classe) no.className = classe;
+  }
+
+  function criarCelulaMetrica(rotulo) {
+    const td = criar("td", "col-metrica");
+    const texto = criar("span", "metrica-texto");
+
     const barra = criar("div", "barra");
     barra.setAttribute("role", "progressbar");
     barra.setAttribute("aria-label", rotulo);
     barra.setAttribute("aria-valuemin", "0");
     barra.setAttribute("aria-valuemax", "100");
-    barra.setAttribute("aria-valuenow", limitado.toFixed(1));
-
     const preenchimento = criar("div", "barra-preenchimento");
-    if (limitado >= 90) preenchimento.classList.add("nivel-critico");
-    else if (limitado >= 75) preenchimento.classList.add("nivel-alto");
-    preenchimento.style.width = `${limitado}%`;
     barra.appendChild(preenchimento);
-    return barra;
+
+    td.append(texto, barra);
+    return { td, texto, barra, preenchimento };
   }
 
-  function celulaVazia() {
-    const td = criar("td", "col-metrica");
-    td.appendChild(criar("span", "metrica-texto metrica-vazia", "---"));
-    return td;
+  function atualizarBarra(celula, percentual) {
+    if (!ehNumero(percentual)) {
+      celula.barra.hidden = true;
+      return;
+    }
+    const limitado = Math.min(100, Math.max(0, percentual));
+    celula.barra.hidden = false;
+    celula.barra.setAttribute("aria-valuenow", limitado.toFixed(1));
+    let classe = "barra-preenchimento";
+    if (limitado >= 90) classe += " nivel-critico";
+    else if (limitado >= 75) classe += " nivel-alto";
+    definirClasse(celula.preenchimento, classe);
+    celula.preenchimento.style.width = `${limitado}%`;
   }
 
-  function celulaCpu(cpu) {
-    if (!cpu || !ehNumero(cpu.valor)) return celulaVazia();
-    const td = criar("td", "col-metrica");
-    td.appendChild(criar("span", "metrica-texto", `${formatarNumero(cpu.valor, 1)}%`));
-    td.appendChild(criarBarra(cpu.valor, "Uso de CPU"));
-    return td;
+  function mostrarCelulaVazia(celula) {
+    definirClasse(celula.texto, "metrica-texto metrica-vazia");
+    definirTexto(celula.texto, "---");
+    celula.barra.hidden = true;
   }
 
-  function celulaMemoria(memoria) {
-    if (!memoria || !ehNumero(memoria.valor)) return celulaVazia();
-    const td = criar("td", "col-metrica");
+  function atualizarCelulaCpu(celula, cpu) {
+    if (!cpu || !ehNumero(cpu.valor)) {
+      mostrarCelulaVazia(celula);
+      return;
+    }
+    definirClasse(celula.texto, "metrica-texto");
+    definirTexto(celula.texto, `${formatarNumero(cpu.valor, 1)}%`);
+    atualizarBarra(celula, cpu.valor);
+  }
+
+  function atualizarCelulaMemoria(celula, memoria) {
+    if (!memoria || !ehNumero(memoria.valor)) {
+      mostrarCelulaVazia(celula);
+      return;
+    }
     const unidade = memoria.unidade ? ` ${memoria.unidade}` : "";
     const percentual = ehNumero(memoria.percentual) ? `${formatarNumero(memoria.percentual, 1)}%` : "---";
-    td.appendChild(criar("span", "metrica-texto", `${formatarNumero(memoria.valor, 0)}${unidade} · ${percentual}`));
-    if (ehNumero(memoria.percentual)) {
-      td.appendChild(criarBarra(memoria.percentual, "Uso de memória"));
-    }
-    return td;
+    definirClasse(celula.texto, "metrica-texto");
+    definirTexto(celula.texto, `${formatarNumero(memoria.valor, 0)}${unidade} · ${percentual}`);
+    atualizarBarra(celula, memoria.percentual);
   }
 
   function descreverSituacao(maquina, brokerConectado, timeout) {
@@ -310,28 +388,41 @@
     return { classe: "", selo: String(maquina.status || "---").toUpperCase(), tempo: `há ${ha}` };
   }
 
-  function criarLinha(maquina, brokerConectado, timeout) {
-    const situacao = descreverSituacao(maquina, brokerConectado, timeout);
-    const tr = criar("tr", situacao.classe);
-
-    tr.appendChild(criar("td", "col-maquina", maquina.id_maquina));
-
+  function criarLinhaTabela() {
+    const tr = criar("tr");
+    const tdMaquina = criar("td", "col-maquina");
     const tdStatus = criar("td", "col-status");
-    tdStatus.appendChild(criar("span", `status status-${situacao.classe || "online"}`, situacao.selo));
-    tr.appendChild(tdStatus);
+    const selo = criar("span");
+    tdStatus.appendChild(selo);
+    const cpu = criarCelulaMetrica("Uso de CPU");
+    const memoria = criarCelulaMetrica("Uso de memória");
+    const tdTempo = criar("td", "col-tempo");
 
-    tr.appendChild(celulaCpu(maquina.cpu));
-    tr.appendChild(celulaMemoria(maquina.memoria));
-    tr.appendChild(criar("td", "col-tempo", situacao.tempo));
-    return tr;
+    tr.append(tdMaquina, tdStatus, cpu.td, memoria.td, tdTempo);
+    return { tr, tdMaquina, selo, cpu, memoria, tdTempo };
+  }
+
+  function atualizarLinha(linha, maquina, brokerConectado, timeout) {
+    const situacao = descreverSituacao(maquina, brokerConectado, timeout);
+
+    definirClasse(linha.tr, situacao.classe);
+    definirTexto(linha.tdMaquina, String(maquina.id_maquina));
+    definirClasse(linha.selo, `status status-${situacao.classe || "online"}`);
+    definirTexto(linha.selo, situacao.selo);
+    atualizarCelulaCpu(linha.cpu, maquina.cpu);
+    atualizarCelulaMemoria(linha.memoria, maquina.memoria);
+    definirTexto(linha.tdTempo, situacao.tempo);
   }
 
   function linhaVazia(texto) {
-    const tr = criar("tr", "linha-vazia");
-    const td = criar("td", null, texto);
-    td.colSpan = 5;
-    tr.appendChild(td);
-    return tr;
+    if (linhaVaziaEmCache.texto !== texto) {
+      const tr = criar("tr", "linha-vazia");
+      const td = criar("td", null, texto);
+      td.colSpan = 5;
+      tr.appendChild(td);
+      linhaVaziaEmCache = { texto, tr };
+    }
+    return linhaVaziaEmCache.tr;
   }
 
   function aplicarFiltrosLocais(maquinas) {
@@ -346,25 +437,76 @@
     return maquinas;
   }
 
+  function descartarLinhasRemovidas(todas) {
+    if (linhasPorMaquina.size === 0) return;
+    const ids = new Set(todas.map((m) => String(m.id_maquina)));
+    for (const id of linhasPorMaquina.keys()) {
+      if (!ids.has(id)) linhasPorMaquina.delete(id);
+    }
+  }
+
+  function sincronizarLinhas(desejadas) {
+    // Só reordena/recria o <tbody> quando a lista (ou a ordem) das linhas mudou
+    const atuais = el.corpoTabela.children;
+    let igual = atuais.length === desejadas.length;
+    for (let i = 0; igual && i < desejadas.length; i += 1) {
+      if (atuais[i] !== desejadas[i]) igual = false;
+    }
+    if (!igual) el.corpoTabela.replaceChildren(...desejadas);
+  }
+
+  function registrarDesempenho(inicio, exibidas, total) {
+    const usoJs = performance.now() - inicio;
+    window.ultimaRenderizacaoMs = usoJs;
+    const texto = `renderizar(): ${usoJs.toFixed(1)} ms de JavaScript (${exibidas} de ${total} máquinas)`;
+    if (usoJs > 50) console.warn(`${texto} — acima de 50 ms`);
+    else console.log(texto);
+
+    // Até o próximo quadro pintado: inclui o cálculo de layout feito pelo navegador
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const ate = performance.now() - inicio;
+        window.ultimaRenderizacaoAteQuadroMs = ate;
+        console.log(`renderizar(): ${ate.toFixed(1)} ms até o quadro ser pintado`);
+      }, 0);
+    });
+  }
+
   function renderizar() {
     if (!ultimoEstado) return;
+    const inicio = MEDIR_DESEMPENHO ? performance.now() : 0;
 
     const todas = ultimoEstado.maquinas;
     const maquinas = aplicarFiltrosLocais(todas);
     const brokerConectado = Boolean(ultimoEstado.broker.conectado);
     const timeout = ultimoEstado.timeout_agente;
 
-    const linhas = maquinas.map((m) => criarLinha(m, brokerConectado, timeout));
-    if (linhas.length === 0) {
-      linhas.push(linhaVazia(
+    descartarLinhasRemovidas(todas);
+
+    let desejadas;
+    if (maquinas.length === 0) {
+      desejadas = [linhaVazia(
         todas.length === 0 ? "Nenhuma máquina para exibir" : "Nenhuma máquina para exibir com os filtros atuais"
-      ));
+      )];
+    } else {
+      desejadas = maquinas.map((m) => {
+        const id = String(m.id_maquina);
+        let linha = linhasPorMaquina.get(id);
+        if (!linha) {
+          linha = criarLinhaTabela();
+          linhasPorMaquina.set(id, linha);
+        }
+        atualizarLinha(linha, m, brokerConectado, timeout);
+        return linha.tr;
+      });
     }
-    el.corpoTabela.replaceChildren(...linhas);
+    sincronizarLinhas(desejadas);
 
     el.contagemExibidas.textContent = todas.length === 0
       ? ""
       : `${maquinas.length} de ${todas.length} ${plural(todas.length, "máquina", "máquinas")}`;
+
+    if (MEDIR_DESEMPENHO) registrarDesempenho(inicio, maquinas.length, todas.length);
   }
 
   function classeDoEvento(linha) {
