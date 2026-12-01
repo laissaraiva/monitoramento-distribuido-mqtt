@@ -20,6 +20,8 @@ Na Entrega 3, a interface principal deixou de ser a tabela no terminal e passou 
 - aviso visual de perda de conexão com o broker e com o servidor do dashboard;
 - troca do filtro de assinatura MQTT e do broker (host e porta) pela própria tela.
 
+Na Entrega 4, o sistema ganhou **testes de carga** (`tools/carga_mqtt.py` e `tools/carga_http.py`) e ajustes para funcionar bem com muitas máquinas. A faixa de alertas mostra no máximo 10 nomes, a tabela tem rolagem própria, os gráficos mostram as 10 máquinas com maior uso e a API de histórico aceita filtros (`?maquina=` e `?pontos=`).
+
 ## 2. Tecnologias utilizadas
 
 | Tecnologia | Finalidade |
@@ -65,7 +67,7 @@ O navegador consulta a API a cada 2 s (tabela) e a cada 3 s (gráficos). Isso ba
 - **Broker (Mosquitto)**: encaminha as publicações aos assinantes.
 - **MonitorCentral (`server/subscriber.py`)**: assina `monitoramento/+/+` (ou outro filtro), valida cada mensagem e atualiza o estado. Mensagens inválidas são descartadas e registradas nos eventos. Pode rodar com a tabela no terminal (`python -m server.subscriber`, da Entrega 2) ou em segundo plano dentro do dashboard.
 - **EstadoCentral (`server/state.py`)**: guarda, por máquina, a última leitura de CPU e memória, o horário da última atualização e um **histórico** de até 120 pontos por métrica. O **status** (`online` ou `indisponivel`) é calculado a cada consulta: a máquina fica indisponível quando passa mais tempo que o `--timeout-agente` (padrão 15 s) sem publicar, e volta a `online` sozinha ao chegar uma nova leitura.
-- **Dashboard (`server/dashboard.py` + `web/`)**: Flask servindo a página e a API JSON. Toda rota `/api/*` responde JSON, inclusive em erro.
+- **Dashboard (`server/dashboard.py` + `web/`)**: Flask servindo a página e a API JSON. Toda rota `/api/*` responde JSON, inclusive em erro. O `GET /api/historico` aceita `?maquina=<id>` (repetível, só as máquinas pedidas) e `?pontos=N` (só os N pontos mais recentes). Os gráficos usam esses filtros para não baixar o histórico de todas as máquinas a cada 3 s.
 
 A documentação detalhada da arquitetura está em [docs/architecture.md](docs/architecture.md).
 
@@ -138,7 +140,8 @@ monitoramento-distribuido-mqtt/
 │   ├── protocol.md
 │   ├── testing.md            # testes da Entrega 2
 │   ├── testes-agentes-entrega2.md
-│   └── testing-entrega3.md   # relatório de testes da Entrega 3
+│   ├── testing-entrega3.md   # relatório de testes da Entrega 3
+│   └── testes-carga.md       # relatório dos testes de carga (Entrega 4)
 ├── server/
 │   ├── state.py              # EstadoCentral: última leitura, histórico e status
 │   ├── subscriber.py         # MonitorCentral (terminal ou segundo plano)
@@ -150,6 +153,9 @@ monitoramento-distribuido-mqtt/
 │   ├── filtros.js            # filtros e ordenação locais da tabela
 │   ├── charts.js             # gráficos de evolução (Chart.js)
 │   └── vendor/chart.umd.min.js
+├── tools/
+│   ├── carga_mqtt.py         # simula muitos agentes publicando (python -m tools.carga_mqtt)
+│   └── carga_http.py         # simula muitos navegadores no dashboard (python -m tools.carga_http)
 ├── tests/                    # testes automatizados (unittest)
 ├── requirements.txt
 └── README.md
@@ -304,11 +310,11 @@ Tudo fica numa única página, `web/index.html`:
 
 | Área | O que faz |
 |---|---|
-| **Faixas no topo** | Vermelha *"Sem conexão com o servidor do dashboard"* quando o navegador não alcança a API. Âmbar quando o **broker está desconectado**, com o motivo. Vermelha listando as **máquinas indisponíveis**. As faixas somem sozinhas quando o problema é resolvido. |
+| **Faixas no topo** | Vermelha *"Sem conexão com o servidor do dashboard"* quando o navegador não alcança a API. Âmbar quando o **broker está desconectado**, com o motivo. Vermelha listando as **máquinas indisponíveis**, com no máximo 10 nomes e um botão *e mais N*, que filtra a tabela pelas indisponíveis. As faixas somem sozinhas quando o problema é resolvido. |
 | **Resumo** | Estado do broker (host:porta), filtro ativo, nº de máquinas (online e indisponíveis, timeout), mensagens recebidas e descartadas, horário do servidor. |
-| **Tabela de máquinas** | Todas as máquinas com status, CPU (% com barra), memória (MB e % com barra) e tempo desde a última leitura. Máquina indisponível fica com a **linha vermelha**. Com o broker fora, as linhas ficam âmbar com *"sem dados (broker offline)"*. |
+| **Tabela de máquinas** | Todas as máquinas com status, CPU (% com barra), memória (MB e % com barra) e tempo desde a última leitura. Máquina indisponível fica com a **linha vermelha**. Com o broker fora, as linhas ficam âmbar com *"sem dados (broker offline)"*. A tabela tem rolagem própria, para continuar usável com centenas de máquinas. |
 | **Filtros e ordenação** | Busca por nome da máquina, métrica (todas, CPU, memória), status, valor mínimo (%), ordenação por máquina, CPU ou memória, crescente ou decrescente, e botão *Limpar*. Valem **só no seu navegador**: cada usuário filtra sem afetar os outros. |
-| **Gráficos de evolução** | Uso de CPU (%) e de memória (%) ao longo do tempo, uma linha por máquina. O seletor *Exibir* mostra todas ou uma máquina. Mostram o histórico já guardado ao abrir a página. Falha ao carregar o histórico aparece em texto sobre os gráficos. |
+| **Gráficos de evolução** | Uso de CPU (%) e de memória (%) ao longo do tempo, uma linha por máquina. O seletor *Exibir* mostra todas ou uma máquina. Com mais de 10 máquinas, *Todas* vira *Top 10 com maior uso (de N)*, para os gráficos continuarem legíveis. Mostram o histórico já guardado ao abrir a página. Falha ao carregar o histórico aparece em texto sobre os gráficos. |
 | **Filtro de assinatura MQTT** | Muda o tópico assinado **pelo servidor** (vale para todos os navegadores). Tem atalhos *Todas*, *Só CPU* e *Só memória*, e o botão *Aplicar* mostra "Aplicando...". Filtro inválido mostra o erro em português abaixo do campo e nada muda. |
 | **Broker MQTT** | Troca host e porta do broker e reconecta. Dados inválidos (por exemplo, porta 99999) mostram o erro abaixo do campo. |
 | **Eventos recentes** | Últimos eventos do monitor: conexões, quedas, trocas de filtro e **mensagens descartadas com o motivo**. Avisos aparecem destacados. |
@@ -368,19 +374,48 @@ No Windows (PowerShell), use `& "C:\Program Files\mosquitto\mosquitto_pub.exe"` 
 python -m unittest discover -s tests -p "test*.py" -v
 ```
 
-Resultado na `main` da Entrega 3: **221 testes, todos aprovados**.
+Resultado na `main` da Entrega 4: **274 testes, todos aprovados**.
 
 | Arquivo | Testes | O que cobre |
 |---|---|---|
 | `test_validation.py` | 46 | Validação do protocolo das mensagens |
-| `test_dashboard_api.py` | 47 | Rotas `/api/*`, formato do contrato, erros 400/404/405/500 sempre em JSON |
+| `test_dashboard_api.py` | 56 | Rotas `/api/*`, formato do contrato, filtros `?maquina=` e `?pontos=`, erros 400/404/405/500 sempre em JSON |
 | `test_subscriber_dashboard.py` | 39 | Execução em segundo plano, troca de filtro e de broker, estado do broker |
 | `test_visualizacao.py` | 33 | Tabela do terminal (Entrega 2) |
 | `test_state_dashboard.py` | 25 | Histórico, limite de 120 pontos, timeout e retorno a online |
 | `test_state.py` | 17 | Estado central e concorrência |
+| `test_carga_http.py` | 23 | Simulador de navegadores: medições, percentis, argumentos |
+| `test_carga_mqtt.py` | 21 | Simulador de agentes: ids, mensagens no protocolo, perda, argumentos |
 | `test_filtros.py` | 6 | Filtros de assinatura aceitos e rejeitados |
 | `test_publisher.py` | 4 | Agente |
 | `test_integration.py` | 4 | Integração agente → monitor |
+
+### Testes de carga
+
+Dois scripts, só com a biblioteca padrão e o `paho-mqtt`, medem o sistema sob carga:
+
+- **`tools/carga_mqtt.py`**: simula N agentes (`carga001`, `carga002`...) publicando CPU e memória válidas. No fim, compara as mensagens enviadas com o contador de recebidas do dashboard (perda %) e mede em quanto tempo todas as máquinas apareceram online.
+- **`tools/carga_http.py`**: simula N navegadores consultando `/api/estado` a cada 2 s e `/api/historico` a cada 3 s. Mede, por rota, requisições, erros, tempo médio, p95, máximo e tamanho das respostas. Com `--rajada`, faz requisições sem espera, para achar o limite.
+
+Com o broker e o dashboard rodando:
+
+```bash
+python -m tools.carga_mqtt --agentes 200 --intervalo 5 --duracao 135
+python -m tools.carga_http --clientes 20 --duracao 120      # em outro terminal, junto com a carga MQTT
+```
+
+Rode a carga sem outros agentes publicando: os contadores do dashboard são globais, e mensagens de fora entrariam na conta.
+
+Resultados (detalhes, ambiente e conclusão em [docs/testes-carga.md](docs/testes-carga.md)):
+
+| Cenário | Agentes / intervalo | Navegadores | Mensagens enviadas → recebidas | Perda | p95 `/api/estado` | p95 `/api/historico` (sem filtro) |
+|---|---|---|---|---|---|---|
+| Real | 10 / 5 s | 5 | 300 → 300 | 0 % | 2,6 ms | 2,4 ms |
+| Médio | 50 / 5 s | 10 | 1.500 → 1.500 | 0 % | 3,1 ms | 4,1 ms |
+| Alto | 200 / 5 s | 20 | 10.800 → 10.800 | 0 % | 4,2 ms | 18,2 ms |
+| Estresse | 200 / 1 s | 20 | 30.000 → 30.000 | 0 % | 4,6 ms | 45 ms |
+
+Nenhuma requisição HTTP deu erro. O ponto que mais cresce com a carga é o `/api/historico` sem filtros (740 KB por resposta no estresse). Por isso, a página pede só o histórico das máquinas exibidas.
 
 ### Testes dos cenários
 
@@ -403,7 +438,8 @@ Os testes das entregas anteriores estão em [docs/testing.md](docs/testing.md) e
   - faixas de erro;
   - painel de eventos.
 - Monitor em terminal da Entrega 2 mantido.
-- 221 testes automatizados.
+- Testes de carga com simuladores de agentes e de navegadores (até 200 agentes e 20 navegadores simultâneos).
+- 274 testes automatizados.
 
 ## 15. Limitações
 
@@ -413,4 +449,5 @@ Os testes das entregas anteriores estão em [docs/testing.md](docs/testing.md) e
 - **Atualização por consulta periódica:** a tela consulta a API a cada 2 s (tabela) e 3 s (gráficos), então há até cerca de 2–3 s de atraso além do intervalo de 5 s do agente.
 - **Configurações globais:** o filtro de assinatura e o broker valem para todos os usuários, porque há um único monitor. Só os filtros e a ordenação da tabela são individuais.
 - **QoS 0:** uma leitura pode ser perdida. A seguinte a substitui.
+- **Testes de carga em um único computador:** broker, dashboard e simuladores rodaram na mesma máquina, com o broker amqtt no lugar do Mosquitto (detalhes em `docs/testes-carga.md`). Os testes chegaram a 200 agentes e 20 navegadores; acima disso, o servidor de desenvolvimento do Flask é o limite provável.
 - **Teste registrado em uma única máquina:** os cenários foram executados com todos os componentes no mesmo computador. A configuração de rede (`mosquitto-lan.conf`, dashboard em `0.0.0.0`) está pronta para máquinas diferentes, mas esse teste não está registrado.

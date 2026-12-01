@@ -82,11 +82,11 @@ O estado não é persistido: ao reiniciar o monitor, ele recomeça vazio.
 | Rota | Função |
 |---|---|
 | `GET /api/estado` | Broker (conectado, host, porta, erro), filtro, timeout, contadores, máquinas com status e eventos recentes |
-| `GET /api/historico` | Histórico de CPU e memória (%) por máquina |
+| `GET /api/historico` | Histórico de CPU e memória (%) por máquina. Aceita `?maquina=<id>` (repetível) e `?pontos=N` (só os N pontos mais recentes) |
 | `POST /api/filtro` | Troca o filtro de assinatura; filtro inválido devolve 400 com erro em português |
 | `POST /api/broker` | Troca host e porta do broker e reconecta; dados inválidos devolvem 400 |
 
-Toda rota `/api/*` devolve JSON, inclusive em erros 400, 404, 405 e 500. O navegador consulta `/api/estado` a cada 2 s e `/api/historico` a cada 3 s.
+Toda rota `/api/*` devolve JSON, inclusive em erros 400, 404, 405 e 500. O navegador consulta `/api/estado` a cada 2 s e `/api/historico` a cada 3 s. Os gráficos pedem primeiro `?pontos=1` (a leitura mais recente de cada máquina, para escolher as 10 com maior uso) e depois o histórico completo só dessas máquinas, com `?maquina=`. Assim, o tamanho da resposta não cresce com o número de máquinas monitoradas.
 
 ## Formato das mensagens
 
