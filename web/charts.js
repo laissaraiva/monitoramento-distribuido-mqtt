@@ -1,15 +1,13 @@
 (() => {
     "use strict";
 
-    // No modo "Todas as máquinas" só as máquinas de maior uso entram nos gráficos
     const LIMITE_LINHAS = 10;
 
-    // Pontos pedidos só para montar o ranking (1 = leitura mais recente de cada máquina)
     const PONTOS_RANKING = 1;
 
     const INTERVALO_ATUALIZACAO_MS = 3000;
 
-    // Paleta fixa de doze cores (precisa ter pelo menos LIMITE_LINHAS cores)
+    // Paleta fixa de doze cores 
     const CORES = [
         "#2563eb",
         "#dc2626",
@@ -35,14 +33,12 @@
     const seletorMaquina = document.querySelector("#select-maquina");
     const campoErro = document.querySelector("#erro-graficos");
 
-    // Exibe mensagens de erro na área de gráficos
     function mostrarMensagem(mensagem) {
         if (campoErro) {
             campoErro.textContent = mensagem;
         }
     }
 
-    // Aviso (não é erro) de que o gráfico mostra só parte das máquinas
     function mostrarAviso(texto) {
         if (!campoErro) {
             return;
@@ -68,7 +64,6 @@
         });
     }
 
-    // Gera um índice de cor estável a partir do ID da máquina
     function indiceCor(idMaquina) {
         let hash = 0;
 
@@ -79,7 +74,6 @@
         return hash % CORES.length;
     }
 
-    // Cada máquina tenta a cor do seu hash; se já estiver em uso no gráfico, pega a próxima livre
     function atribuirCores(ids) {
         const usadas = new Set();
         const cores = {};
@@ -100,7 +94,6 @@
         return cores;
     }
 
-    // Converte os pontos recebidos da API para o formato do Chart.js
     function converterPontos(pontos) {
         if (!Array.isArray(pontos)) {
             return [];
@@ -132,7 +125,6 @@
             .sort((a, b) => a.x - b.x);
     }
 
-    // Formata o horário do eixo X
     function formatarHorario(valor) {
         const data = new Date(Number(valor) * 1000);
 
@@ -165,6 +157,7 @@
 
             options: {
                 responsive: true,
+                maintainAspectRatio: false,
                 animation: false,
                 parsing: false,
 
